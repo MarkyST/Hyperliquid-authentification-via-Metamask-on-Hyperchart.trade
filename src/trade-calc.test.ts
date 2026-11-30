@@ -57,10 +57,13 @@ const ref = {
   tpOf: (t: T) => (t.tpsl && !t.reduce ? (t.tp ?? null) : null),
   slOf: (t: T) => (t.tpsl && !t.reduce ? (t.sl ?? null) : null),
   equity: (s: S) => ((s.accountValue ?? 0) > 0 ? s.accountValue : s.trade ? Math.max(...s.trade.avail) : null),
+  // Audit MetaMask (30/11/2026) : seul écart voulu avec la logique d'origine, un ordre limite qui croise le marché est
+  // valorisé à max(limite, mid) (taille tirée des USDC, montant) ; l'origine le valorisait à sa limite.
   plan: (t: T, s: S, buy: boolean, entry: number, szDecimals: number) =>
     planTicket({
       buy,
       entry,
+      value: t.type === 'limit' && s.mid !== null && (buy ? entry >= s.mid : entry <= s.mid) ? Math.max(entry, s.mid) : null,
       usdc: t.usdc,
       tp: ref.tpOf(t),
       sl: ref.slOf(t),
@@ -128,7 +131,8 @@ const ref = {
       rows: [
         ['De', `${f.price(o.price)}${r() !== null ? ` (${signedUsd(r()!)})` : ''}`],
         ['À', `${f.price(price)}${r(price) !== null ? ` (${signedUsd(r(price)!)} hors frais)` : ''}`],
-        ['Montant', o.position ? 'toute la position' : usd(o.size * price)],
+        // Audit MetaMask (30/11/2026) : ordre limite croisant valorisé à max(prix, mid) (l'origine : au prix lâché).
+        ['Montant', o.position ? 'toute la position' : usd(o.size * (crossing ? Math.max(price, m!) : price))],
       ],
       warn: crossing ? 'Attention : à ce prix, l’ordre s’exécutera tout de suite au marché.' : '',
       tone: o.kind === 'tp' ? 'up' : o.kind === 'sl' ? 'down' : o.buy ? 'up' : 'down',
@@ -837,5 +841,100 @@ describe('Garde-fous : prix limite éloigné et taille maximale par ordre', () =
     // Taille saisie en unités de l'actif : c'est la valeur de l'ordre qui compte.
     expect(problem({ ticket: ticket({ unit: 'btc', qty: 0.02 }), maxOrderUsd: 1500 })).toMatch(/^Ordre refusé : /);
     expect(calc.overMaxOrder(1000, null)).toBeNull();
+  });
+});
+
+describe('Ordre limite qui croise le marché : montant réel (audit MetaMask, 30/11/2026)', () => {
+  const amountRow = (e: calc.EntryOrder) => e.rows.find(r => r[0] === 'Montant')![1];
+
+  it('vente limite croisante en USDC : taille et montant au prix du marché, plafond qui refuse', () => {
+    // Vente à la moitié du prix (50 000 pour un marché à 100 000) pour 1 000 USDC : elle s'exécute au marché.
+    const e = prepared({ buy: false, at: 50_000 });
+    expect(e.crossing).toBe(true);
+    expect(e.plan.size).toBe(0.01);
+    expect(e.plan.notional).toBe(1000);
+    expect(amountRow(e)).toBe(`${usd(1000)} (${f.coinQty(0.01)})`);
+    // Le prix limite envoyé ne change pas, l'avertissement reste.
+    expect(e.entry).toBe(50_000);
+    expect(e.warn).toMatch(/au marché/);
+    // Avant : 0,02 BTC (≈ 2 000 USDC réels) annoncés 1 000, et un plafond à 1 500 laissait passer.
+    expect(problem({ buy: false, at: 50_000, ticket: ticket({ usdc: 2000 }), maxOrderUsd: 1500 })).toMatch(/^Ordre refusé : /);
+    expect(problem({ buy: false, at: 50_000, maxOrderUsd: 1500 })).toBeNull();
+    // Ticket en limite (pas le clic droit) : même valorisation.
+    expect(prepared({ buy: false, ticket: ticket({ type: 'limit', limitPx: 50_000 }) }).plan.size).toBe(0.01);
+  });
+
+  it('achat limite croisant : valorisé à sa limite, plus haute que le marché (inchangé)', () => {
+    const e = prepared({ at: 105_000 });
+    expect(e.crossing).toBe(true);
+    expect(e.plan.size).toBe(0.00952);
+    expect(e.plan.notional).toBeCloseTo(0.00952 * 105_000, 6);
+    expect(e.entry).toBe(105_000);
+  });
+
+  it('quantité saisie en unités de l’actif : taille inchangée, montant et plafond au prix du marché', () => {
+    const t = ticket({ unit: 'btc', qty: 0.02 });
+    const e = prepared({ buy: false, at: 50_000, ticket: t });
+    expect(e.plan.size).toBe(0.02);
+    expect(e.plan.notional).toBe(2000);
+    expect(amountRow(e)).toBe(`${usd(2000)} (${f.coinQty(0.02)})`);
+    expect(problem({ buy: false, at: 50_000, ticket: t, maxOrderUsd: 1500 })).toBe(
+      `Ordre refusé : ${usd(2000)} dépasse ta taille maximale par ordre (${usd(1500)}). Réduis la taille, ou change ce plafond dans la carte (Garde-fous).`,
+    );
+  });
+
+  it('minimum d’Hyperliquid contrôlé aussi sur taille × prix limite', () => {
+    // 15 USDC au marché → 0,00015 BTC ; à la limite de 50 000, l'ordre envoyé ne vaut que 7,5 USDC : refusé.
+    expect(problem({ buy: false, at: 50_000, ticket: ticket({ usdc: 15 }) })).toMatch(/10/);
+    expect(problem({ buy: false, at: 50_000, ticket: ticket({ usdc: 25 }) })).toBeNull();
+  });
+
+  it('ordre non croisant ou au marché : aucun changement', () => {
+    const sell = prepared({ buy: false, at: 110_000 });
+    expect(sell.crossing).toBe(false);
+    expect(sell.plan.size).toBe(0.00909);
+    expect(sell.plan.notional).toBeCloseTo(0.00909 * 110_000, 6);
+    const buy = prepared({ at: 95_000 });
+    expect(buy.crossing).toBe(false);
+    expect(buy.plan.size).toBe(0.01052);
+    expect(prepared().crossing).toBe(false);
+    expect(prepared().plan.size).toBe(0.01);
+    // Prix actuel inconnu : pas de croisement connu, valorisation à la limite.
+    expect(prepared({ buy: false, at: 50_000, state: { ...state({ mid: null }), orders: [] } }).plan.size).toBe(0.02);
+  });
+
+  it('déplacement d’un ordre limite de l’autre côté du marché : montant au prix du marché', () => {
+    const sell = order({ buy: false, label: 'Vente limite', price: 105_000 });
+    const c = calc.moveConfirmation('BTC', sell, 50_000, null, 100_000);
+    expect(calc.refused(c)).toBe(false);
+    if (!calc.refused(c)) {
+      expect(c.rows).toContainEqual(['Montant', usd(1000)]);
+      expect(c.warn).toMatch(/au marché/);
+    }
+    const quiet = calc.moveConfirmation('BTC', sell, 104_000, null, 100_000);
+    if (!calc.refused(quiet)) expect(quiet.rows).toContainEqual(['Montant', usd(1040)]);
+  });
+
+  it('One-Click : un ordre croisant passe toujours par la confirmation', () => {
+    expect(calc.skipConfirmation(true, false)).toBe(true);
+    expect(calc.skipConfirmation(true, true)).toBe(false);
+    expect(calc.skipConfirmation(false, false)).toBe(false);
+    expect(calc.limitCrosses(false, 50_000, 100_000)).toBe(true);
+    expect(calc.limitCrosses(true, 95_000, 100_000)).toBe(false);
+    expect(calc.limitCrosses(true, 95_000, null)).toBe(false);
+  });
+});
+
+describe('Valeurs figées pour l’envoi (audit MetaMask, 30/11/2026)', () => {
+  it('l’entrée préparée porte réduire seulement, le levier et la position vue à la confirmation', () => {
+    const e = prepared({ ticket: ticket({ leverage: 7, cross: false }) });
+    expect(e.reduce).toBe(false);
+    expect(e.leverage).toEqual({ leverage: 7, cross: false });
+    expect(e.expectedPosition).toBe(0);
+    const withPos = prepared({ state: { ...state({ position: fullPos({ size: -0.02 }) }), orders: [] } });
+    expect(withPos.expectedPosition).toBe(-0.02);
+    expect(
+      prepared({ buy: false, ticket: ticket({ reduce: true }), state: { ...state({ position: fullPos() }), orders: [] } }).reduce,
+    ).toBe(true);
   });
 });

@@ -21,6 +21,7 @@ import {
 } from './hl-agent';
 import {
   CoinChangedError,
+  checkConfirmedPosition,
   checkConfirmedPrice,
   definitive,
   describe,
@@ -53,15 +54,7 @@ import {
 } from './hl-metamask';
 import { parseOrders, parseOtherOrders, protectionResizes } from './hl-orders';
 import { HL_TESTNET } from './hl-network';
-import {
-  activeTwaps,
-  describeScale,
-  SCALE_MAX,
-  SCALE_MIN,
-  twapMinutesProblem,
-  TwapUnknownError,
-  type TwapRecord,
-} from './scale-orders';
+import { activeTwaps, describeScale, SCALE_MAX, SCALE_MIN, twapMinutesProblem, TwapUnknownError, type TwapRecord } from './scale-orders';
 import type { Asset, EntryLeverage, EntryOptions, HlOrder, HlPosition, HlState, RawOrder } from './hl-types';
 import {
   bracketWires,
@@ -94,6 +87,7 @@ export {
 } from './hl-agent';
 export type { ListedAgent } from './hl-agent';
 export {
+  checkConfirmedPosition,
   checkConfirmedPrice,
   CoinChangedError,
   CONFIRM_DRIFT,
@@ -102,6 +96,7 @@ export {
   message,
   orderStatuses,
   PendingOrderError,
+  PositionChangedError,
   PriceMovedError,
   UnprotectedError,
 } from './hl-errors';
@@ -1807,8 +1802,7 @@ export class Hyperliquid {
       } else {
         await ex.cancel({ cancels: [{ a: asset.index, o: full.oid }] }, this.expiry());
         fullNote = t('hyperliquid.fullTpCanceledNothing');
-        undo = async () =>
-          describe((await this.send(ex, { orders: [fullWire(full.size)], grouping: 'na' }, coin))[0]);
+        undo = async () => describe((await this.send(ex, { orders: [fullWire(full.size)], grouping: 'na' }, coin))[0]);
       }
     }
     try {
@@ -1849,6 +1843,9 @@ export class Hyperliquid {
    *  - `leverage` : levier et mode du ticket, appliqués dans la même section critique que l'ordre, juste avant l'envoi
    *    (audit M-08) : un ordre refusé avant l'envoi (prix bougé, ordre en suspens, relecture
    *    impossible) laisse le levier inchangé. Sans effet pour un ordre « réduire seulement ».
+   *  - `expectedPosition` (audit MetaMask, 30/11/2026) : position vue à la confirmation. Si la position courante en
+   *    diffère, `PositionChangedError` avant tout effet chez Hyperliquid (ni levier, ni ordre). Limite et « réduire
+   *    seulement » : comparée à l'état courant (flux) ; marché : après la relecture `fresh()`.
    */
   enter(coin: string, buy: boolean, size: number, opts: EntryOptions): Promise<string> {
     return this.act(false, () => this.enterNow(coin, buy, size, opts));
@@ -1857,6 +1854,9 @@ export class Hyperliquid {
   private async enterNow(coin: string, buy: boolean, size: number, opts: EntryOptions): Promise<string> {
     const { ex, asset } = this.ready(coin);
     const leverage = () => this.entryLeverageNow(ex, asset, opts.leverage);
+    const positionUnchanged = () => checkConfirmedPosition(opts.expectedPosition, this.state.position?.size ?? 0, asset.szDecimals);
+    // Limite et « réduire seulement » : position courante, telle que le flux l'a apportée, sans relecture.
+    if (opts.reduce || opts.price) positionUnchanged();
     if (opts.reduce) {
       // Réduire seulement : ni TP ni SL rattachés, l'ordre ne peut que diminuer la position.
       if (opts.price) {
@@ -1880,18 +1880,15 @@ export class Hyperliquid {
         const t = orders[i].t;
         orders[i] = { ...orders[i], c: protectCloid('trigger' in t ? t.trigger.tpsl : 'tp') };
       }
-      const statuses = await this.send(
-        ex,
-        { orders, grouping: orders.length > 1 ? 'normalTpsl' : 'na' },
-        coin,
-        leverage,
-      );
+      const statuses = await this.send(ex, { orders, grouping: orders.length > 1 ? 'normalTpsl' : 'na' }, coin, leverage);
       return describeBracket(statuses, orders.length, !!opts.tp, !!opts.sl);
     }
     await this.fresh();
     if (!this.state.mid) throw new Error(t('hyperliquid.hyperliquidPriceUnknownFor'));
     // Prix montré dans la confirmation : un saut depuis refuse l'ordre avant tout envoi (audit H-02).
     checkConfirmedPrice(opts.expectedMid, this.state.mid);
+    // Marché : position relue par `fresh()`, comparée à celle de la confirmation avant tout envoi.
+    positionUnchanged();
     const before = this.state.position?.size ?? 0;
     // Le TP et le SL d'une entrée au marché sont posés sur la position obtenue. Si l'ordre ne fait que réduire la
     // position ouverte, ils seraient ceux du sens opposé appliqués à ce qu'il en reste : refusé avant tout envoi.

@@ -2014,6 +2014,9 @@ export const en = {
   'hlErrors.orderReceivedStatus': 'Order received ({status})',
   'hlErrors.thePriceMovedPct':
     'The price moved {pct}% since confirmation: nothing was sent. Check the new price and confirm the order again.',
+  // Audit MetaMask (30/11/2026): position changed between confirmation and sending (hl-errors.ts, PositionChangedError)
+  'hlErrors.positionChanged':
+    'The position changed since confirmation ({before} → {now}): nothing was sent. Check the position and confirm the order again.',
   'hlErrors.assetChangedWantedCurrent':
     'Asset changed ({wanted} → {current}): nothing was sent. Check the order on the displayed asset and try again.',
   'hlErrors.aAndB': '{a} and {b}',
@@ -2992,6 +2995,10 @@ export const en = {
   'sync.sessionExpired': 'Your session has expired. Sign in again.',
   'hlMetamask.noWallet':
     "MetaMask was not detected in this browser. Check that the MetaMask extension is enabled and its site access is set to “On all sites” (Chrome: chrome://extensions › MetaMask › Details › Site access). Extensions are disabled by default in private browsing: open a regular window. On mobile, open this site in the MetaMask app's built-in browser.",
+  // Audit MetaMask (30/11/2026): signer of the agent approval checked (hl-metamask.ts)
+  'hlMetamask.wrongSigner':
+    'The wallet signed with another account ({signer}) than the followed account ({owner}). Nothing was sent to Hyperliquid.',
+  'hlMetamask.unverifiableSignature': 'Could not verify which account signed the approval: nothing was sent to Hyperliquid.',
   'turnstile.wait': 'Bot verification is in progress. Check the box if it appears, then try again.',
   'turnstile.notLoaded': 'Turnstile did not load',
   'timeframes.customRange': 'Custom timeframes range from 2 minutes to 12 hours.',

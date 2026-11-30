@@ -1,5 +1,9 @@
+import { ExchangeClient } from '@nktkas/hyperliquid';
+import { hashTypedData } from 'viem';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { noWallet, provider, waitProvider } from './hl-metamask';
+import { message } from './hl-errors';
+import { metamaskSigner, noWallet, provider, typedDataDigest, waitProvider } from './hl-metamask';
+import { digestOfJson, OTHER_KEY, OWNER_ADDRESS, OWNER_KEY, signTypedJson } from './test-support/typed-signer';
 
 /**
  * MAJ-0030 : détection du portefeuille (EIP-6963, plusieurs portefeuilles injectés, repli window.ethereum) et relance
@@ -191,5 +195,106 @@ describe('message d’aide', () => {
     expect(noWallet()).toMatch(/navigation privée/);
     expect(noWallet()).toMatch(/navigateur intégré de l’application MetaMask/);
     expect(noWallet()).not.toMatch(/[<>]/);
+  });
+});
+
+describe('signataire de l’autorisation de l’agent vérifié (audit MetaMask, 30/11/2026)', () => {
+  const AGENT = '0x2222222222222222222222222222222222222222';
+
+  /** MetaMask simulé : `answer` rend la signature à partir du JSON reçu ; `calls` garde les méthodes demandées. */
+  /** Message affiché (hl-errors.message) de l'échec de l'autorisation ; le SDK enveloppe l'erreur dans sa cause. */
+  async function failure(p: Promise<unknown>): Promise<string> {
+    try {
+      await p;
+    } catch (err) {
+      return message(err);
+    }
+    throw new Error('aucune erreur');
+  }
+
+  function signerWallet(answer: (json: string) => Promise<string> | string) {
+    const calls: { method: string; params?: unknown[] }[] = [];
+    const eth = {
+      request: async ({ method, params }: { method: string; params?: unknown[] }) => {
+        calls.push({ method, params });
+        if (method === 'eth_chainId') return '0xa4b1';
+        if (method === 'eth_signTypedData_v4') return answer(params![1] as string);
+        throw new Error(method);
+      },
+    };
+    const sent: unknown[] = [];
+    const transport = {
+      isTestnet: false,
+      request: async (_e: string, payload: unknown) => (sent.push(payload), { status: 'ok', response: { type: 'default' } }),
+    };
+    const master = new ExchangeClient({ transport: transport as never, wallet: metamaskSigner(eth as never, OWNER_ADDRESS) });
+    return { master, calls, sent };
+  }
+
+  it('a) signature réelle du compte suivi : rendue au SDK, puis envoyée', async () => {
+    const { master, calls, sent } = signerWallet(json => signTypedJson(OWNER_KEY, json));
+    await master.approveAgent({ agentAddress: AGENT, agentName: 'HyperDashboard' });
+    const typed = JSON.parse(calls.find(c => c.method === 'eth_signTypedData_v4')!.params![1] as string);
+    expect(typed.primaryType).toBe('HyperliquidTransaction:ApproveAgent');
+    expect(typed.domain.name).toBe('HyperliquidSignTransaction');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ action: { type: 'approveAgent', agentAddress: AGENT } });
+  });
+
+  it('b) signature par un autre compte : erreur claire, rien n’est envoyé à Hyperliquid', async () => {
+    const { master, calls, sent } = signerWallet(json => signTypedJson(OTHER_KEY, json));
+    expect(await failure(master.approveAgent({ agentAddress: AGENT, agentName: 'HyperDashboard' }))).toMatch(
+      /autre compte \(0x[0-9a-fA-F]{4}…[0-9a-fA-F]{4}\) que le compte suivi .*Rien n’a été envoyé/,
+    );
+    expect(sent).toHaveLength(0);
+    expect(calls.filter(c => c.method !== 'eth_chainId').map(c => c.method)).toEqual(['eth_signTypedData_v4']);
+  });
+
+  it('c) signature malformée : erreur, rien n’est envoyé', async () => {
+    for (const bad of ['0x1234', 'pas une signature', `0x${'00'.repeat(65)}`]) {
+      const { master, sent } = signerWallet(() => bad);
+      expect(await failure(master.approveAgent({ agentAddress: AGENT, agentName: 'HyperDashboard' }))).toMatch(/rien n’a été envoyé/);
+      expect(sent).toHaveLength(0);
+    }
+  });
+
+  it('types sans EIP712Domain : erreur avant toute demande au portefeuille', async () => {
+    const calls: string[] = [];
+    const eth = { request: async ({ method }: { method: string }) => (calls.push(method), `0x${'11'.repeat(65)}`) };
+    const signer = metamaskSigner(eth as never, OWNER_ADDRESS);
+    await expect(
+      signer.signTypedData({ domain: {}, types: { T: [{ name: 'a', type: 'string' }] }, primaryType: 'T', message: { a: 'x' } }),
+    ).rejects.toThrow(/rien n’a été envoyé/);
+    expect(calls).toEqual([]);
+  });
+
+  it('d) même empreinte que hashTypedData de viem pour un type de même forme sans deux-points', () => {
+    const domain = {
+      name: 'HyperliquidSignTransaction',
+      version: '1',
+      chainId: 42161,
+      verifyingContract: '0x0000000000000000000000000000000000000000',
+    } as const;
+    const fields = [
+      { name: 'hyperliquidChain', type: 'string' },
+      { name: 'agentAddress', type: 'address' },
+      { name: 'agentName', type: 'string' },
+      { name: 'nonce', type: 'uint64' },
+    ];
+    const types = {
+      EIP712Domain: [
+        { name: 'name', type: 'string' },
+        { name: 'version', type: 'string' },
+        { name: 'chainId', type: 'uint256' },
+        { name: 'verifyingContract', type: 'address' },
+      ],
+      HyperliquidTransactionApproveAgent: fields,
+    };
+    const message = { hyperliquidChain: 'Mainnet', agentAddress: AGENT, agentName: 'HyperDashboard', nonce: 1_800_000_000_000 };
+    const args = { domain, types, primaryType: 'HyperliquidTransactionApproveAgent', message };
+    const mine = typedDataDigest(args);
+    expect(mine).toBe(hashTypedData(args as never));
+    // Et le calcul indépendant du faux portefeuille d'essai (à partir du JSON) donne la même empreinte.
+    expect(digestOfJson(JSON.stringify(args))).toBe(mine);
   });
 });

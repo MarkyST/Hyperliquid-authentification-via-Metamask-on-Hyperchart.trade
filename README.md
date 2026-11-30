@@ -6,7 +6,7 @@ Ce dépôt contient **uniquement** le code de [HyperChart](https://hyperchart.tr
 connexion MetaMask, signatures demandées, portefeuille « agent » de trading Hyperliquid, garde de sa clé
 et révocation. Le reste de l’application (graphiques, données de marché, compte utilisateur) n’y figure pas.
 
-Les fichiers sont des **copies conformes** de ceux de l’application, à la date du 2026-11-30 (commit privé `d40c7dc11a9be366051b43fd9c980ba861f0bb9e`).
+Les fichiers sont des **copies conformes** de ceux de l’application, à la date du 2026-11-30 (commit privé `8e8a1a3f7d742c6fa07b5b617d6c5fec341439c9`).
 L’export refuse de produire ce dépôt si un fichier diffère de ce commit. `MANIFEST.json` donne l’empreinte SHA-256 de
 chacun et signale les seules exceptions :
 
@@ -23,18 +23,22 @@ Ce qui est à vérifier en priorité, en plus de `src/hyperliquid.ts` :
   prix, avertissements) à partir des valeurs de l’ordre envoyé : _actif affiché = actif envoyé_
   (`src/trade-confirm-asset.test.ts`).
 - `src/trade-switch.ts` : changement d’actif pendant une confirmation ou un envoi (gel, confirmation annulée).
+- `src/hl-metamask.ts` (`metamaskSigner`, `typedDataDigest`) : la signature rendue par le portefeuille est
+  recouvrée et comparée au compte suivi avant tout envoi à Hyperliquid (`src/hl-metamask.test.ts`).
+- `src/hl-errors.ts` (`checkConfirmedPosition`) et `enterNow` dans `src/hyperliquid.ts` : la position vue à la
+  confirmation est revérifiée juste avant l’envoi (`src/audit-metamask-2026-11-30.test.ts`).
 - `src/ui/positions-panel.ts` (`renderPositions`) : chaque bouton Fermer / Point mort / Annuler porte l’actif de sa
   ligne (`src/trade-switch.test.ts`).
 - `src/safe-html.ts` : seule écriture de HTML de l’application (voir « Trusted Types » ci-dessous).
 
 ## Ce que fait MetaMask dans HyperChart
 
-| Étape                            | Appel au portefeuille                                                                             | Fenêtre MetaMask  | Ce que ça permet                                                                                          |
-| -------------------------------- | ------------------------------------------------------------------------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------- |
-| Connecter                        | `eth_requestAccounts`, `wallet_getPermissions` (et `wallet_requestPermissions` pour un 2ᵉ compte) | Choix du compte   | Lire ton adresse publique. Aucune signature, aucune transaction.                                          |
-| Activer le trading               | `eth_signTypedData_v4` — type `HyperliquidTransaction:ApproveAgent`                               | Signature EIP-712 | Autoriser **pendant 7 jours** une clé « agent » créée dans ton navigateur à passer et annuler des ordres. |
-| Oublier / révoquer               | `eth_signTypedData_v4` — `ApproveAgent` d’un agent jetable                                        | Signature EIP-712 | Remplacer l’agent par un agent dont la clé est jetée : l’ancienne clé ne signe plus rien.                 |
-| —                                | `eth_chainId`                                                                                     | aucune            | Lire le réseau pour construire la signature.                                                              |
+| Étape              | Appel au portefeuille                                                                             | Fenêtre MetaMask  | Ce que ça permet                                                                                          |
+| ------------------ | ------------------------------------------------------------------------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------- |
+| Connecter          | `eth_requestAccounts`, `wallet_getPermissions` (et `wallet_requestPermissions` pour un 2ᵉ compte) | Choix du compte   | Lire ton adresse publique. Aucune signature, aucune transaction.                                          |
+| Activer le trading | `eth_signTypedData_v4` — type `HyperliquidTransaction:ApproveAgent`                               | Signature EIP-712 | Autoriser **pendant 7 jours** une clé « agent » créée dans ton navigateur à passer et annuler des ordres. |
+| Oublier / révoquer | `eth_signTypedData_v4` — `ApproveAgent` d’un agent jetable                                        | Signature EIP-712 | Remplacer l’agent par un agent dont la clé est jetée : l’ancienne clé ne signe plus rien.                 |
+| —                  | `eth_chainId`                                                                                     | aucune            | Lire le réseau pour construire la signature.                                                              |
 
 **Jamais demandé** : `eth_sendTransaction`, `personal_sign`, transfert, retrait, approbation de jeton, changement de
 réseau. Un agent Hyperliquid ne peut **ni retirer ni transférer** de fonds (règle du protocole, pas de HyperChart).
@@ -63,7 +67,11 @@ réseau. Un agent Hyperliquid ne peut **ni retirer ni transférer** de fonds (r�
   exemple en l’encodant dans des champs publics des requêtes envoyées à Hyperliquid (identifiant client `cloid` d’un
   ordre, nom d’agent…), lisibles ensuite par n’importe qui. `connect-src` ne limite que les destinations directes.
 - Les défenses portent donc sur l’**injection** elle-même :
-  - CSP sans script tiers ni inline (`script-src 'self'`, `object-src 'none'`, `base-uri 'self'`) ;
+  - CSP sans script inline (`object-src 'none'`, `base-uri 'self'`). `script-src` autorise `'self'` et une seule
+    origine tierce, `https://challenges.cloudflare.com` : le contrôle anti-robot Cloudflare Turnstile de la page de
+    connexion au compte, chargé sur la même origine que l’application. Son adresse exacte est la seule adresse de
+    script tierce admise par la politique Trusted Types (`SCRIPT_URLS` dans `src/safe-html.ts`) ; son contenu, lui,
+    est celui que sert Cloudflare, qui héberge aussi le site (`contexte/security-headers.ts`) ;
   - **Trusted Types bloquant** (`require-trusted-types-for 'script'; trusted-types hyperchart`) : le navigateur refuse
     toute écriture de HTML (`innerHTML`, `insertAdjacentHTML`…) ou d’adresse de script qui ne passe pas par la seule
     politique de l’application, `hyperchart` (`src/safe-html.ts`). Elle n’accepte que des fragments fabriqués par le
@@ -106,7 +114,6 @@ elle-même est faite par qui a accès au dépôt privé (auditeur mandaté) ; la
    ```sh
    git clone <dépôt privé> hyperchart && cd hyperchart
    git -c core.autocrlf=false checkout <commit du manifeste>
-   git tag -v <tag de la version>          # tag signé, voir plus bas
    cd app && npm ci
    npm run build                           # écrit dist/ et dist/build-manifest.json
    ```
@@ -131,7 +138,7 @@ elle-même est faite par qui a accès au dépôt privé (auditeur mandaté) ; la
 
    ```sh
    curl -s https://app.hyperchart.trade/build-manifest.json -o manifest.json
-   curl -s https://app.hyperchart.trade/index.html -o index.html && sha256sum index.html
+   curl -s https://app.hyperchart.trade/ -o index.html && sha256sum index.html   # empreinte de « index.html »
    grep -o 'assets/[^"]*' index.html | sort -u | while read f; do
      curl -s "https://app.hyperchart.trade/$f" | sha256sum | sed "s|-|$f|"
    done                                    # chaque empreinte doit être celle de manifest.json
@@ -139,11 +146,13 @@ elle-même est faite par qui a accès au dépôt privé (auditeur mandaté) ; la
 
    Le code du portefeuille publié ici se retrouve, minifié mais non obscurci, dans ces fichiers `assets/*.js`.
 
-### Commits et tags signés
+### Commit de référence
 
-Chaque version déployée porte un tag git **signé** (`v2026.11.23-1`, …) sur le commit indiqué dans son manifeste ;
-`git tag -v` en vérifie la signature avec la clé publique de l’éditeur (publiée sur son compte GitHub). Un tag non
-signé ou un commit différent de celui du manifeste est un écart à signaler.
+Le commit cité en tête de ce README et dans `MANIFEST.json` (`commitSource`) est celui qu’annonce le manifeste de
+la version en ligne au moment de l’export. Les versions déployées ne portent pas de tag git signé à ce jour : la
+preuve disponible est la comparaison des empreintes décrite ci-dessus. Un commit différent entre ce dépôt et le
+manifeste en ligne signifie qu’une version plus récente a été déployée depuis l’export ; un fichier servi dont
+l’empreinte diffère du manifeste est un écart à signaler.
 
 ## Signaler une faille
 
@@ -160,18 +169,19 @@ copies of the production source (see `MANIFEST.json` for SHA-256 hashes; `src/as
 - **Connect** only reads your public address (`eth_requestAccounts`). No signature, no transaction.
 - **Enable trading** asks for one EIP-712 signature (`HyperliquidTransaction:ApproveAgent`) authorising, for 7 days,
   an agent key generated in your browser. Hyperliquid agents can place and cancel orders but **cannot withdraw or
-  transfer funds**.
+  transfer funds**. The returned signature is checked to come from the followed account before anything is sent.
 - The agent key never leaves the browser; it is stored AES-GCM-encrypted with a non-extractable WebCrypto key held
-  in IndexedDB. This does not protect against script injection in the page (mitigated by a strict CSP and the
-  15-day expiry).
+  in IndexedDB. This does not protect against script injection in the page (mitigated by the CSP, Trusted Types and
+  the 7-day expiry).
 - **Never requested**: `eth_sendTransaction`, `personal_sign`, transfers, withdrawals, token approvals.
 - **Threat model**: a script running in the page (XSS, compromised dependency) could trade from the page with the
   unlocked agent and could exfiltrate the agent key through public request fields such as an order `cloid`, despite
-  the closed `connect-src`. Defences target injection itself: strict CSP and **enforced Trusted Types**
+  the closed `connect-src`. Defences target injection itself: a CSP with no inline script (the only third-party
+  script origin is `challenges.cloudflare.com`, Cloudflare Turnstile on the sign-in page) and **enforced Trusted Types**
   (`trusted-types hyperchart`; all HTML goes through the auto-escaping `html` template of `src/safe-html.ts`).
 - **Verifiable build**: the build is reproducible; each deployment publishes `/build-manifest.json` (commit, Node/npm
   versions, lockfile hash, SHA-256 of every served file). Compare with `tools/empreintes-build.mjs --comparer` or
-  `curl … | sha256sum`. Deployed versions carry a signed git tag.
+  `curl … | sha256sum`. Deployed versions do not carry signed git tags at this time.
 
 Run `npm ci && npm run verify && npm run check && npm test`. Report vulnerabilities as described in
 [SECURITY.md](SECURITY.md). Code comments are in French.

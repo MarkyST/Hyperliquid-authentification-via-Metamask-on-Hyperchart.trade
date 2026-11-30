@@ -2034,6 +2034,9 @@ export const fr: Record<Key, string> = {
   'hlErrors.orderReceivedStatus': 'Ordre reçu ({status})',
   'hlErrors.thePriceMovedPct':
     'Le prix a bougé de {pct} % depuis la confirmation : rien n’a été envoyé. Vérifie le nouveau prix et reconfirme l’ordre.',
+  // Audit MetaMask (30/11/2026) : position changée entre la confirmation et l'envoi (hl-errors.ts, PositionChangedError)
+  'hlErrors.positionChanged':
+    'La position a changé depuis la confirmation ({before} → {now}) : rien n’a été envoyé. Vérifie la position et reconfirme l’ordre.',
   'hlErrors.assetChangedWantedCurrent':
     'Actif changé ({wanted} → {current}) : rien n’a été envoyé. Vérifie l’ordre sur l’actif affiché et recommence.',
   'hlErrors.aAndB': '{a} et {b}',
@@ -3016,6 +3019,10 @@ export const fr: Record<Key, string> = {
   'sync.sessionExpired': 'Ta session a expiré : reconnecte-toi.',
   'hlMetamask.noWallet':
     'MetaMask n’est pas détecté dans ce navigateur. Vérifie que l’extension MetaMask est activée et que son accès est réglé sur « Sur tous les sites » (Chrome : chrome://extensions › MetaMask › Détails › Accès au site). En navigation privée, les extensions sont désactivées par défaut : ouvre une fenêtre normale. Sur mobile, ouvre ce site dans le navigateur intégré de l’application MetaMask.',
+  // Audit MetaMask (30/11/2026) : signataire de l'autorisation de l'agent vérifié (hl-metamask.ts)
+  'hlMetamask.wrongSigner':
+    'Le portefeuille a signé avec un autre compte ({signer}) que le compte suivi ({owner}). Rien n’a été envoyé à Hyperliquid.',
+  'hlMetamask.unverifiableSignature': 'Impossible de vérifier quel compte a signé l’autorisation : rien n’a été envoyé à Hyperliquid.',
   'turnstile.wait': 'Vérification anti-robot en cours : coche la case si elle s’affiche, puis réessaie.',
   'turnstile.notLoaded': 'Turnstile non chargé',
   'timeframes.customRange': 'L’unité personnalisée va de 2 minutes à 12 heures.',

@@ -193,4 +193,10 @@ export interface EntryOptions {
   reduce?: boolean;
   expectedMid?: number | null;
   leverage?: EntryLeverage | null;
+  /**
+   * Audit MetaMask (30/11/2026) : position signée de l'actif vue à la confirmation (0 sans position). `enterNow` la
+   * compare à la position courante juste avant l'envoi et lève `PositionChangedError` si elle a changé. Absente ou
+   * null : aucun contrôle.
+   */
+  expectedPosition?: number | null;
 }

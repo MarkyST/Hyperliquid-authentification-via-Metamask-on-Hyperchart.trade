@@ -11,6 +11,7 @@ import {
   message,
   MIN_NOTIONAL,
   PendingOrderError,
+  PositionChangedError,
   PriceMovedError,
   UnprotectedError,
   type HlOrder,
@@ -264,8 +265,8 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
         const todo = tx('tradeUi.missingSetItNow', { missing: err.missing.join(' ; ') });
         hl.state.error = tx('tradeUi.labelFilledProtectionMissing', { label, todo });
         toast(tx('tradeUi.titleFilledProtectionMissing', { title }), tx('tradeUi.doneTodoDoNot', { done: err.done, todo }));
-      } else if (err instanceof CoinChangedError || err instanceof PriceMovedError) {
-        // Refusé avant tout envoi : l'actif affiché a changé, ou le prix a trop bougé depuis la confirmation.
+      } else if (err instanceof CoinChangedError || err instanceof PriceMovedError || err instanceof PositionChangedError) {
+        // Refusé avant tout envoi : l'actif affiché a changé, ou le prix ou la position ont changé depuis la confirmation.
         hl.state.error = null;
         toast(tx('tradeUi.labelNotSent', { label: title }), message(err));
       } else if (err instanceof PendingOrderError) {
@@ -324,13 +325,16 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
       maxOrderUsd: maxOrder,
     });
     if (calc.refused(d)) return toast(tx('tradeUi.orderNotPossible'), d.problem);
-    const { limit, entry, plan: pl, tp, sl } = d;
-    const ok = quick || (await confirm(hl, d));
+    // Audit MetaMask (30/11/2026) : l'envoi ne lit que l'objet préparé (celui que montre la confirmation), jamais le
+    // formulaire, qui peut changer pendant que la fenêtre est ouverte.
+    const { limit, entry, plan: pl, tp, sl, reduce, leverage, expectedPosition } = d;
+    // One-Click : un ordre limite qui croise le marché passe quand même par la confirmation (montant réel, avertissement).
+    const skip = calc.skipConfirmation(quick, d.crossing);
+    const ok = skip || (await confirm(hl, d));
     if (!ok || !stillOn(hl, coin)) return;
     // Prix limite à plus de 10 % du marché : seconde confirmation, qui dit l'écart (faute de frappe probable).
     if (d.far && (!(await confirm(hl, d.far)) || !stillOn(hl, coin))) return;
-    if (quick) toast(`${prefix(hl)}${d.label}`, 'Demande prise en compte — envoi en attente.');
-    const reduce = ticket.reduce;
+    if (skip) toast(`${prefix(hl)}${d.label}`, 'Demande prise en compte — envoi en attente.');
     await run(hl, d.label, async () => {
       // Ordre parti : les prix du ticket sont vidés, pour ne pas resservir par mégarde.
       const sent = () => {
@@ -347,7 +351,9 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
           sl,
           reduce,
           expectedMid: limit ? null : entry,
-          leverage: { leverage: ticket.leverage, cross: ticket.cross },
+          leverage,
+          // Position vue à la confirmation : si elle a changé d'ici l'envoi, rien ne part (PositionChangedError).
+          expectedPosition,
         });
         sent();
         return text;
@@ -442,11 +448,13 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
     if (!(await upToDate(hl)) || !stillOn(hl, coin)) return;
     const c = calc.moveConfirmation(coin, o, price, hl.state.position, hl.state.mid, hl.state.mark);
     if (calc.refused(c)) return toast(tx('tradeUi.moveNotPossible'), c.problem);
-    let ok = quick || (await confirm(hl, c));
+    // One-Click (30/11/2026) : un ordre limite lâché de l'autre côté du marché passe quand même par la confirmation.
+    const skip = calc.skipConfirmation(quick, o.kind === 'limit' && calc.limitCrosses(o.buy, price, hl.state.mid));
+    let ok = skip || (await confirm(hl, c));
     // Ordre limite lâché à plus de 10 % du marché : même confirmation renforcée qu'à l'entrée.
     const far = o.kind === 'limit' ? calc.farPriceConfirmation(coin, o.buy, price, hl.state.mid) : null;
     if (ok && far && stillOn(hl, coin)) ok = await confirm(hl, far);
-    if (ok && quick)
+    if (ok && skip)
       toast(tx('tradeUi.quickMove', { prefix: prefix(hl) }), tx('tradeUi.quickMoveQueued', { label: o.label, price: f.price(price) }));
     if (ok && stillOn(hl, coin))
       await run(hl, tx('tradeUi.move'), async () => {
@@ -496,13 +504,15 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
   async function submitTwap(hl: Hyperliquid, coin: string): Promise<void> {
     if (!(await upToDate(hl)) || !stillOn(hl, coin)) return;
     const buy = ticket.side === 'buy';
+    // Audit MetaMask (30/11/2026) : durée et options figées ici, avant la confirmation ; l'envoi ne relit pas le formulaire.
+    const { minutes, reduce, randomize } = twapForm;
     const r = desk.twapPlan({
       buy,
       usdc: twapForm.usdc,
-      minutes: twapForm.minutes,
+      minutes,
       mid: hl.state.mid,
       szDecimals: hl.szDecimals,
-      reduceOnly: twapForm.reduce,
+      reduceOnly: reduce,
       position: hl.state.position?.size ?? 0,
     });
     if ('problem' in r) return toast('TWAP impossible', r.problem);
@@ -511,9 +521,9 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
         'TWAP impossible',
         `Total de ${usd(r.usdc)} au-dessus de ta taille max. par ordre (${usd(maxOrder)}, ${tx('tradeUi.safeguardTitle')}).`,
       );
-    const tw = calc.twapConfirmation(coin, buy, r.size, r.usdc, twapForm.minutes, twapForm.reduce, twapForm.randomize);
+    const tw = calc.twapConfirmation(coin, buy, r.size, r.usdc, minutes, reduce, randomize);
     if (!(await confirm(hl, tw)) || !stillOn(hl, coin)) return;
-    await run(hl, 'TWAP', () => hl.twap(coin, buy, r.size, twapForm.minutes, twapForm.reduce, twapForm.randomize));
+    await run(hl, 'TWAP', () => hl.twap(coin, buy, r.size, minutes, reduce, randomize));
   }
 
   /** Annulation d'un TWAP en un clic (MAJ-0021) : elle ne fait que réduire le risque. */

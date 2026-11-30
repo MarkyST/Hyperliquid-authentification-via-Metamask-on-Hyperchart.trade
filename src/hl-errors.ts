@@ -85,6 +85,30 @@ export function checkConfirmedPrice(expected: number | null | undefined, mid: nu
   if (Math.abs(mid / expected - 1) > CONFIRM_DRIFT) throw new PriceMovedError(expected, mid);
 }
 
+/**
+ * Audit MetaMask (30/11/2026) : la position de l'actif n'est plus celle vue à la confirmation (ordre limite exécuté,
+ * autre appareil…). Le levier appliqué ou les TP / SL posés ne seraient plus ceux confirmés : refusé avant tout envoi.
+ */
+export class PositionChangedError extends Error {
+  constructor(
+    readonly expected: number,
+    readonly now: number,
+  ) {
+    const size = (v: number) => v.toLocaleString(intlLocale(), { maximumFractionDigits: 8, signDisplay: 'exceptZero' });
+    super(t('hlErrors.positionChanged', { before: size(expected), now: size(now) }));
+    this.name = 'PositionChangedError';
+  }
+}
+
+/**
+ * Refuse l'entrée si la position signée `now` s'écarte d'au moins un demi-pas de taille (`10 ** -szDecimals / 2`) de
+ * celle vue à la confirmation. Sans position confirmée (absente ou null) : aucun contrôle.
+ */
+export function checkConfirmedPosition(expected: number | null | undefined, now: number, szDecimals: number): void {
+  if (expected === null || expected === undefined || !Number.isFinite(expected)) return;
+  if (Math.abs(now - expected) >= 10 ** -szDecimals / 2) throw new PositionChangedError(expected, now);
+}
+
 export class CoinChangedError extends Error {
   constructor(
     readonly wanted: string,

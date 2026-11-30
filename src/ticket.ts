@@ -47,10 +47,16 @@ export const SIZE_NUDGE = 1e-9;
 /**
  * Plan de l'ordre. La taille vient de `qty` (quantité de l'actif saisie telle quelle) si elle est donnée, sinon du
  * montant `usdc` converti au prix d'entrée ; elle est tronquée au pas du contrat dans les deux cas.
+ *
+ * Audit MetaMask (30/11/2026) : `value`, prix de valorisation d'un ordre limite qui croise le marché (max(limite,
+ * mid), voir `valuationPrice` dans trade-calc.ts). Il sert à tirer la taille d'un montant en USDC et donne le montant
+ * `notional` (affiché, comparé au plafond par ordre) ; le minimum d'Hyperliquid reste contrôlé sur taille × `entry`,
+ * le prix de l'ordre envoyé. Absent ou inférieur à `entry` : `entry` (aucun changement).
  */
 export function planTicket(o: {
   buy: boolean;
   entry: number;
+  value?: number | null;
   usdc: number;
   qty?: number | null;
   tp?: number | null;
@@ -61,15 +67,16 @@ export function planTicket(o: {
 }): TicketPlan {
   const k = 10 ** o.szDecimals;
   const qty = o.qty != null && o.qty > 0 && Number.isFinite(o.qty) ? o.qty : null;
-  const raw = o.entry > 0 ? (qty ?? o.usdc / o.entry) : 0;
+  const value = o.value != null && o.value > o.entry ? o.value : o.entry;
+  const raw = o.entry > 0 ? (qty ?? o.usdc / value) : 0;
   const size = raw > 0 ? Math.floor(raw * k * (1 + SIZE_NUDGE)) / k : 0;
-  const notional = size * o.entry;
+  const notional = size * value;
   const way = o.buy ? 1 : -1;
   const risk = o.sl ? (o.entry - o.sl) * way * size : null;
   const reward = o.tp ? (o.tp - o.entry) * way * size : null;
   let problem: string | null = null;
   if (!(size > 0)) problem = t('ticket.invalidAmount');
-  else if (notional < o.minNotional) problem = t('ticket.hyperliquidRejectsOrdersUnder', { min: String(o.minNotional) });
+  else if (size * o.entry < o.minNotional) problem = t('ticket.hyperliquidRejectsOrdersUnder', { min: String(o.minNotional) });
   else if (o.sl && (o.buy ? o.sl >= o.entry : o.sl <= o.entry)) problem = o.buy ? t('ticket.stopLong') : t('ticket.stopShort');
   else if (o.tp && (o.buy ? o.tp <= o.entry : o.tp >= o.entry)) problem = o.buy ? t('ticket.tpLong') : t('ticket.tpShort');
   return {

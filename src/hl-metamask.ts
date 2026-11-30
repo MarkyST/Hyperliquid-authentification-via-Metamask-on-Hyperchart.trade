@@ -1,5 +1,6 @@
 import { t as tr } from './i18n';
-import { getAddress, type EIP1193Provider } from 'viem';
+import { concat, getAddress, hashDomain, hashStruct, keccak256, recoverAddress, type EIP1193Provider } from 'viem';
+import { shortAddr } from './format';
 import { message } from './hl-errors';
 
 /**
@@ -12,12 +13,36 @@ import { message } from './hl-errors';
  * nom de type « HyperliquidTransaction:ApproveAgent » qu'exige Hyperliquid (deux-points interdit par sa
  * validation) : la signature est donc demandée directement à MetaMask (eth_signTypedData_v4), comme le fait
  * l'interface d'Hyperliquid. L'objet a la forme d'un compte viem JSON-RPC, reconnue par le SDK.
+ *
+ * Audit MetaMask (30/11/2026) : la signature rendue est vérifiée avant d'être remise au SDK — son signataire doit être
+ * `owner`. Sinon (portefeuille qui signe avec un autre compte, signature illisible), une erreur est levée et rien ne
+ * part vers Hyperliquid (le SDK n'envoie qu'après le retour de signTypedData).
  */
 export function metamaskSigner(eth: EIP1193Provider, owner: string) {
   return {
     async signTypedData(args: { domain: unknown; types: unknown; primaryType: string; message: unknown }): Promise<`0x${string}`> {
+      // Empreinte calculée avant de solliciter le portefeuille : si elle est incalculable, rien n'est demandé.
+      let digest: `0x${string}`;
+      try {
+        digest = typedDataDigest(args);
+      } catch {
+        throw new Error(tr('hlMetamask.unverifiableSignature'));
+      }
       const json = JSON.stringify(args, (_k, v) => (typeof v === 'bigint' ? v.toString() : v));
-      return (await eth.request({ method: 'eth_signTypedData_v4', params: [owner as `0x${string}`, json] } as never)) as `0x${string}`;
+      const signature = (await eth.request({
+        method: 'eth_signTypedData_v4',
+        params: [owner as `0x${string}`, json],
+      } as never)) as `0x${string}`;
+      let signer: string;
+      try {
+        signer = await recoverAddress({ hash: digest, signature });
+      } catch {
+        throw new Error(tr('hlMetamask.unverifiableSignature'));
+      }
+      if (signer.toLowerCase() !== owner.toLowerCase()) {
+        throw new Error(tr('hlMetamask.wrongSigner', { signer: shortAddr(signer), owner: shortAddr(owner) }));
+      }
+      return signature;
     },
     async getAddresses(): Promise<`0x${string}`[]> {
       return [owner as `0x${string}`];
@@ -26,6 +51,22 @@ export function metamaskSigner(eth: EIP1193Provider, owner: string) {
       return parseInt((await eth.request({ method: 'eth_chainId' })) as string, 16);
     },
   };
+}
+
+/**
+ * Empreinte EIP-712 (0x1901 ‖ domaine ‖ message) de ce que signe eth_signTypedData_v4 (30/11/2026). hashTypedData de
+ * viem refuserait le nom de type « HyperliquidTransaction:ApproveAgent » : ses primitives hashDomain et hashStruct, qui
+ * ne valident pas les noms, suivent le même encodage que MetaMask (eth-sig-util). `types.EIP712Domain` doit être fourni
+ * (le SDK l'ajoute) : sans lui, l'empreinte n'est pas devinée et une erreur est levée.
+ */
+export function typedDataDigest(args: { domain: unknown; types: unknown; primaryType: string; message: unknown }): `0x${string}` {
+  const types = args.types as Record<string, readonly { name: string; type: string }[]> | null;
+  if (!types || !Array.isArray(types.EIP712Domain) || !Array.isArray(types[args.primaryType])) {
+    throw new Error('EIP-712 : types incomplets');
+  }
+  const domainHash = hashDomain({ domain: args.domain as never, types: types as never });
+  const structHash = hashStruct({ data: args.message as never, primaryType: args.primaryType as never, types: types as never });
+  return keccak256(concat(['0x1901', domainHash, structHash]));
 }
 
 type Permission = { parentCapability?: string; caveats?: { type?: string; value?: unknown }[] };

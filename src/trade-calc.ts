@@ -4,6 +4,7 @@ import {
   filledPart,
   MARKET_SLIPPAGE,
   MIN_NOTIONAL,
+  type EntryLeverage,
   type HlOrder,
   type HlPosition,
   type HlState,
@@ -209,11 +210,30 @@ export const slOf = (t: Pick<Ticket, 'tpsl' | 'reduce' | 'sl'>): number | null =
 export const equity = (s: Pick<HlState, 'accountValue' | 'trade'>): number | null =>
   (s.accountValue ?? 0) > 0 ? s.accountValue : s.trade ? Math.max(...s.trade.avail) : null;
 
-/** Plan de l'ordre du ticket à ce prix d'entrée : taille tronquée au pas du contrat, risque, gain, refus éventuel. */
-export const plan = (t: Ticket, s: AccountView, buy: boolean, entry: number, szDecimals: number): TicketPlan =>
+/**
+ * Vrai si un ordre limite à `price` croise le marché (`mid` connu) : achat au-dessus ou au prix actuel, vente
+ * au-dessous ou au prix actuel. Hyperliquid l'exécute alors tout de suite, au prix du marché.
+ */
+export const limitCrosses = (buy: boolean, price: number, mid: number | null): boolean =>
+  mid !== null && (buy ? price >= mid : price <= mid);
+
+/**
+ * Audit MetaMask (30/11/2026) : prix auquel valoriser un ordre limite. S'il croise le marché, max(limite, mid) : une
+ * vente saisie sous le prix actuel s'exécute au marché, pour un montant réel de taille × mid (un achat croisant reste
+ * valorisé à sa limite, plus haute). Sinon, le prix limite.
+ */
+export const valuationPrice = (buy: boolean, price: number, mid: number | null): number =>
+  limitCrosses(buy, price, mid) ? Math.max(price, mid!) : price;
+
+/**
+ * Plan de l'ordre du ticket à ce prix d'entrée : taille tronquée au pas du contrat, risque, gain, refus éventuel.
+ * `limit` (par défaut : ticket en limite) : un ordre limite qui croise le marché est valorisé par `valuationPrice`.
+ */
+export const plan = (t: Ticket, s: AccountView, buy: boolean, entry: number, szDecimals: number, limit = t.type === 'limit'): TicketPlan =>
   planTicket({
     buy,
     entry,
+    value: limit ? valuationPrice(buy, entry, s.mid) : null,
     usdc: t.usdc,
     qty: fixedQty(t),
     tp: tpOf(t),
@@ -338,6 +358,16 @@ export interface EntryOrder extends Confirmation {
    * après la première (`farPriceConfirmation`). Null sinon.
    */
   far: Confirmation | null;
+  /** Ordre limite qui croise le marché : il s'exécutera tout de suite (30/11/2026 : jamais sans fenêtre, même en One-Click). */
+  crossing: boolean;
+  /**
+   * Audit MetaMask (30/11/2026) : valeurs figées à la préparation, celles que montre la confirmation ; l'envoi ne lit
+   * qu'elles, jamais le formulaire. `expectedPosition` : position signée vue à la confirmation (0 sans position),
+   * revérifiée juste avant l'envoi (`EntryOptions.expectedPosition`).
+   */
+  reduce: boolean;
+  leverage: EntryLeverage;
+  expectedPosition: number;
 }
 
 /** Rappel d'une entrée au marché : le prix limite IOC réel est construit à l'envoi, sur le cours relu et vérifié. */
@@ -381,11 +411,13 @@ export function prepareEntry(i: EntryInput): Refusal | EntryOrder {
     return {
       problem: limit ? tx('tradeCalc.enterALimitPrice') : tx('tradeCalc.theHyperliquidPriceHas'),
     };
-  const pl = plan(t, s, buy, entry, i.szDecimals);
+  // Ordre limite qui croise le marché (audit MetaMask, 30/11/2026) : taille tirée d'un montant en USDC, montant affiché
+  // et plafond par ordre au prix de valorisation max(limite, mid) ; le prix limite envoyé ne change pas.
+  const pl = plan(t, s, buy, entry, i.szDecimals, limit);
   if (pl.problem) return { problem: pl.problem };
   const tooBig = overMaxOrder(pl.notional, i.maxOrderUsd ?? null);
   if (tooBig) return { problem: tooBig };
-  const crossing = limit && m !== null && (buy ? entry >= m : entry <= m);
+  const crossing = limit && limitCrosses(buy, entry, m);
   const total = maxUsd(t, s, buy);
   const tp = tpOf(t);
   const sl = slOf(t);
@@ -514,6 +546,10 @@ export function prepareEntry(i: EntryInput): Refusal | EntryOrder {
     sl,
     merged,
     far: limit && m ? farPriceConfirmation(coin, buy, entry, m) : null,
+    crossing,
+    reduce: t.reduce,
+    leverage: { leverage: t.leverage, cross: t.cross },
+    expectedPosition: pos?.size ?? 0,
   };
 }
 
@@ -663,7 +699,7 @@ export function moveConfirmation(
     const wrong = checkTrigger(position.size > 0, o.kind, price, ref);
     if (wrong) return { problem: wrong };
   }
-  const crossing = o.kind === 'limit' && mid !== null && (o.buy ? price >= mid : price <= mid);
+  const crossing = o.kind === 'limit' && limitCrosses(o.buy, price, mid);
   const from = exitPnl(position, o, o.price);
   const to = exitPnl(position, o, price);
   return {
@@ -675,7 +711,11 @@ export function moveConfirmation(
         tx('tradeCalc.to'),
         to !== null ? tx('tradeCalc.pricePnlExcludingFees', { price: f.price(price), pnl: signedUsd(to) }) : f.price(price),
       ],
-      [tx('tradeCalc.amount'), o.position ? tx('tradeCalc.theWholePosition') : usd(o.size * price)],
+      // Ordre limite lâché de l'autre côté du marché (30/11/2026) : montant réel, au prix de valorisation.
+      [
+        tx('tradeCalc.amount'),
+        o.position ? tx('tradeCalc.theWholePosition') : usd(o.size * (crossing ? valuationPrice(o.buy, price, mid) : price)),
+      ],
     ],
     warn: crossing ? tx('tradeCalc.warningAtThisPrice') : '',
     tone: o.kind === 'tp' ? 'up' : o.kind === 'sl' ? 'down' : o.buy ? 'up' : 'down',
@@ -1017,6 +1057,13 @@ export function twapConfirmation(
     ok: 'Lancer le TWAP',
   };
 }
+
+/**
+ * One-Click (audit MetaMask, 30/11/2026) : vrai si la première fenêtre de confirmation peut être sautée. Jamais pour un
+ * ordre limite (nouveau ou déplacé) qui croise le marché : il s'exécuterait tout de suite, et la fenêtre en dit le
+ * montant réel. Hors One-Click : toujours faux.
+ */
+export const skipConfirmation = (quick: boolean, crossing: boolean): boolean => quick && !crossing;
 
 export function oneClickConfirmation(): Confirmation {
   return {

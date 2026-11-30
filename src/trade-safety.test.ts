@@ -3,6 +3,7 @@ import { ExchangeClient } from '@nktkas/hyperliquid';
 import { privateKeyToAccount } from 'viem/accounts';
 import { setVaultKeyStore } from './agent-vault';
 import { memoryStorage } from './test-support/fake-socket';
+import { OWNER_ADDRESS, OWNER_KEY, signTypedJson } from './test-support/typed-signer';
 import {
   describeBracket,
   describeFound,
@@ -14,7 +15,8 @@ import {
   tpCloid,
 } from './hyperliquid';
 
-const ADDRESS = '0x1111111111111111111111111111111111111111';
+// Audit MetaMask (30/11/2026) : la signature est vérifiée par l'app ; le faux MetaMask signe vraiment avec la clé d'essai du compte.
+const ADDRESS = OWNER_ADDRESS;
 const ASSET = { coin: 'BTC', index: 0, szDecimals: 5, maxLeverage: 40 };
 
 /** Réponse groupée d'Hyperliquid : entrée au carnet, TP accepté, SL refusé. */
@@ -402,11 +404,11 @@ describe('T7 · compte suivi changé pendant la signature MetaMask (audit M-09)'
     vi.stubGlobal('localStorage', storage);
     vi.stubGlobal('window', {
       ethereum: {
-        request: async ({ method }: { method: string }) => {
+        request: async ({ method, params }: { method: string; params?: unknown[] }) => {
           if (method === 'eth_requestAccounts') return [ADDRESS];
           if (method === 'wallet_getPermissions' || method === 'wallet_requestPermissions') return [];
           if (method === 'eth_chainId') return '0xa4b1';
-          if (method === 'eth_signTypedData_v4') return `0x${'11'.repeat(32)}${'22'.repeat(32)}1b`;
+          if (method === 'eth_signTypedData_v4') return signTypedJson(OWNER_KEY, params![1] as string);
           throw new Error(method);
         },
       },

@@ -1,22 +1,24 @@
 /**
  * EXTRAIT de app/src/core.test.ts : les blocs consacrés à MetaMask, recopiés tels quels
- * (lignes 908–994, lignes 1031–1043). Seules les importations sont réécrites.
+ * (lignes 909–998, lignes 1035–1047). Seules les importations sont réécrites.
  */
 import { describe, expect, it } from 'vitest';
 import { ExchangeClient } from '@nktkas/hyperliquid';
 import { privateKeyToAccount } from 'viem/accounts';
 import { getAddress } from 'viem';
 import { agentName, limitWire, metamaskSigner, permittedIn, revokeNamedAgent } from './hyperliquid';
+import { OWNER_ADDRESS, OWNER_KEY, signTypedJson } from './test-support/typed-signer';
 
 describe('autorisation de l’agent Hyperliquid par MetaMask', () => {
   it('demande la signature directement à MetaMask, avec le type exigé par Hyperliquid', async () => {
-    const owner = '0x1111111111111111111111111111111111111111';
+    // Audit MetaMask (30/11/2026) : le faux MetaMask signe vraiment avec la clé d'essai du compte.
+    const owner = OWNER_ADDRESS;
     const calls: { method: string; params?: unknown[] }[] = [];
     const eth = {
       request: async ({ method, params }: { method: string; params?: unknown[] }) => {
         calls.push({ method, params });
         if (method === 'eth_chainId') return '0xa4b1';
-        if (method === 'eth_signTypedData_v4') return `0x${'11'.repeat(32)}${'22'.repeat(32)}1b`;
+        if (method === 'eth_signTypedData_v4') return signTypedJson(OWNER_KEY, params![1] as string);
         throw new Error(method);
       },
     };
@@ -37,18 +39,20 @@ describe('autorisation de l’agent Hyperliquid par MetaMask', () => {
       agentAddress: '0x2222222222222222222222222222222222222222',
       agentName: 'HyperDashboard',
     });
+    // La signature envoyée est celle du portefeuille (r ‖ s ‖ v), découpée par le SDK.
+    const signed = await signTypedJson(OWNER_KEY, sign.params![1] as string);
     expect(sent[0]).toMatchObject({
       action: { type: 'approveAgent', signatureChainId: '0xa4b1', hyperliquidChain: 'Mainnet' },
-      signature: { v: 27 },
+      signature: { r: signed.slice(0, 66), v: parseInt(signed.slice(130), 16) },
     });
   });
 
   it('révoque l’agent en le remplaçant, sous le même nom, par un agent à la clé jetée', async () => {
-    const owner = '0x1111111111111111111111111111111111111111';
+    const owner = OWNER_ADDRESS;
     const eth = {
-      request: async ({ method }: { method: string }) => {
+      request: async ({ method, params }: { method: string; params?: unknown[] }) => {
         if (method === 'eth_chainId') return '0xa4b1';
-        if (method === 'eth_signTypedData_v4') return `0x${'11'.repeat(32)}${'22'.repeat(32)}1b`;
+        if (method === 'eth_signTypedData_v4') return signTypedJson(OWNER_KEY, params![1] as string);
         throw new Error(method);
       },
     };

@@ -3,13 +3,15 @@ import { setVaultKeyStore } from './agent-vault';
 import { noWallet } from './hl-metamask';
 import { Hyperliquid } from './hyperliquid';
 import { memoryStorage } from './test-support/fake-socket';
+import { OWNER_ADDRESS, OWNER_KEY, signTypedJson } from './test-support/typed-signer';
 
 /**
  * MAJ-0030 : relance au clic de connect() et enableTrading() (portefeuille annoncé en retard), message d'aide, et
  * écouteurs S-02 liés au portefeuille réellement utilisé. Réseau et MetaMask simulés ; aucune vraie signature.
  */
 
-const OWNER = '0x1111111111111111111111111111111111111111';
+// Audit MetaMask (30/11/2026) : la signature est vérifiée par l'app ; le faux MetaMask signe vraiment avec la clé d'essai du compte.
+const OWNER = OWNER_ADDRESS;
 const OTHER = '0x2222222222222222222222222222222222222222';
 const OK = { status: 'ok', response: { type: 'default' } };
 
@@ -37,12 +39,12 @@ function fakeWallet(flags: Record<string, unknown> = {}) {
   const methods: string[] = [];
   const eth = {
     ...flags,
-    request: async ({ method }: { method: string }) => {
+    request: async ({ method, params }: { method: string; params?: unknown[] }) => {
       methods.push(method);
       if (method === 'eth_requestAccounts') return [OWNER];
       if (method === 'wallet_getPermissions' || method === 'wallet_requestPermissions') return [];
       if (method === 'eth_chainId') return '0xa4b1';
-      if (method === 'eth_signTypedData_v4') return `0x${'11'.repeat(32)}${'22'.repeat(32)}1b`;
+      if (method === 'eth_signTypedData_v4') return signTypedJson(OWNER_KEY, params![1] as string);
       throw new Error(method);
     },
     on: (event: string, cb: (x: unknown) => void) => handlers.set(event, [...(handlers.get(event) ?? []), cb]),
