@@ -1,0 +1,362 @@
+{
+  "genereLe": "2026-11-30T21:39:04.570Z",
+  "commitSource": "d40c7dc11a9be366051b43fd9c980ba861f0bb9e",
+  "note": "Chaque fichier est la copie du commit commitSource (modifieDepuisCommit = false), sauf avertissement ci-dessus.",
+  "fichiers": [
+    {
+      "fichier": "src/hyperliquid.ts",
+      "source": "app/src/hyperliquid.ts",
+      "nature": "copie conforme",
+      "role": "Compte Hyperliquid : connexion MetaMask, agent de trading, signatures, ordres",
+      "sha256": "a1918baaf8ceb0e8789688b32e0fede3444142d5238749d6a4c54d2e94cb4fe0",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/hl-metamask.ts",
+      "source": "app/src/hl-metamask.ts",
+      "nature": "copie conforme",
+      "role": "Dialogue avec MetaMask : signataire de l’autorisation de l’agent, comptes connectés",
+      "sha256": "404b6d91d2b67395a35ab7de20d9d451c9189c43702b8f7b48325a5b619d4239",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/hl-agent.ts",
+      "source": "app/src/hl-agent.ts",
+      "nature": "copie conforme",
+      "role": "Agent de trading : nom, validité, révocation par remplacement, état chez Hyperliquid, connexion gardée",
+      "sha256": "d2d01a8c1ca295c77b5da46590cea2a0af6ca744e6b0061eb49e1ffd2d8def03",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/hl-wires.ts",
+      "source": "app/src/hl-wires.ts",
+      "nature": "copie conforme",
+      "role": "Construction des ordres envoyés (fils d’ordre, arrondis, identifiants clients)",
+      "sha256": "e3e5fe31b381374bcd3d90868bbb976e75810fad266447e466db46b01b197308",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/hl-orders.ts",
+      "source": "app/src/hl-orders.ts",
+      "nature": "copie conforme",
+      "role": "Lecture des ordres ouverts publiés et recalage des protections",
+      "sha256": "362cb34b2c4b6e674eb3700f7bc80552fab755999f8c0fbccb5ae3b56d9a1dc3",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/hl-intents.ts",
+      "source": "app/src/hl-intents.ts",
+      "nature": "copie conforme",
+      "role": "Intentions d’envoi (réponses perdues) : échéances et stockage local",
+      "sha256": "89025d59e15c869f99a115940113b2c301278eacbe84bf53ce8fa20e8111a8c4",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/hl-errors.ts",
+      "source": "app/src/hl-errors.ts",
+      "nature": "copie conforme",
+      "role": "Erreurs et comptes rendus du trading (réponses perdues, prix ou actif changés)",
+      "sha256": "047a73e78e5ed9d85b7b9ae775295b47ffb6b972dea301d356ea875e3545966e",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/hl-types.ts",
+      "source": "app/src/hl-types.ts",
+      "nature": "copie conforme",
+      "role": "Types du compte (positions, ordres, état publié, contrats)",
+      "sha256": "4eb9ade51f9f6daf17959bceaeb14a9f995a87263b6d10fdbe1f8bcac0266b3e",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/agent-vault.ts",
+      "source": "app/src/agent-vault.ts",
+      "nature": "copie conforme",
+      "role": "Coffre : chiffrement AES-GCM de la clé de l’agent (clé WebCrypto non exportable)",
+      "sha256": "3007d52ff3c3a6989d706be6c7d4becf886ed3d3a928fe680793ce085f883508",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/metamask-help.ts",
+      "source": "app/src/metamask-help.ts",
+      "nature": "copie conforme",
+      "role": "Bouton « Connecter MetaMask », texte d’aide et avertissement de risque",
+      "sha256": "788aaae13978fc0ca4040e05eedaed2d2feadcefac4ced29d54d54537aab7ba9",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/storage-keys.ts",
+      "source": "app/src/storage-keys.ts",
+      "nature": "copie conforme",
+      "role": "Clés du stockage local",
+      "sha256": "e9f892359e4f823f6a638fc42c0e6d8a577a4d162f83641d5179476c1b182028",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/theme.ts",
+      "source": "app/src/theme.ts",
+      "nature": "copie conforme",
+      "role": "Dépendance de metamask-help.ts (adresse du site, échappement HTML)",
+      "sha256": "2194135b17a7afbaded88bdc3d1017d9f3935425e0ec76cd02ae46d2d8e16eda",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/format.ts",
+      "source": "app/src/format.ts",
+      "nature": "copie conforme",
+      "role": "Dépendance de hyperliquid.ts (formatage des montants et adresses)",
+      "sha256": "559277fa2ee5311ec2d69bdeb6aa021c526e3588ec04112d91994b227b7e4300",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/test-support/fake-socket.ts",
+      "source": "app/src/test-support/fake-socket.ts",
+      "nature": "copie conforme",
+      "role": "Support des tests (stockage en mémoire)",
+      "sha256": "72fda11624963a8b2f86f8367eac81f86c3bf322726ef0b704c3d07abe1a4e2f",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/trade-calc.ts",
+      "source": "app/src/trade-calc.ts",
+      "nature": "copie conforme",
+      "role": "Calculs du ticket et texte des confirmations d’ordres (actif, sens, taille, prix, avertissements)",
+      "sha256": "d993c42bf56112be3ee1d7e7d07b2f65718685113f2be1cff5082ea7f1761990",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/ticket.ts",
+      "source": "app/src/ticket.ts",
+      "nature": "copie conforme",
+      "role": "Dépendance de trade-calc.ts (taille, marge, risque du ticket)",
+      "sha256": "d312c82902660e3b9e391135fe720f2612b0ee7e1fdfa658dfca7e9bc762dcf2",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/trade-switch.ts",
+      "source": "app/src/trade-switch.ts",
+      "nature": "copie conforme",
+      "role": "Changement d’actif à chaud : gel du trading, confirmation annulée, lignes des ordres par actif",
+      "sha256": "3e9fd367da0a39ea1f458c59c887a60f6adb350ad682faf37791764e161c0fcb",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/safe-html.ts",
+      "source": "app/src/safe-html.ts",
+      "nature": "copie conforme",
+      "role": "Gabarit HTML échappé par construction et politique Trusted Types « hyperchart » (seule écriture de HTML)",
+      "sha256": "33319b1c34e55e6913af50b4077a7cefda841ed6b359c2b90ed32cb4bdd7cf9f",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/trade-calc.test.ts",
+      "source": "app/src/trade-calc.test.ts",
+      "nature": "copie conforme",
+      "role": "Tests des calculs du ticket et des confirmations",
+      "sha256": "5c7478dbddea98db471722fe4ea07524f058e455d8eab2de2293e237abe779b1",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/trade-confirm-asset.test.ts",
+      "source": "app/src/trade-confirm-asset.test.ts",
+      "nature": "copie conforme",
+      "role": "Tests : l’actif nommé dans chaque confirmation est celui de l’ordre envoyé",
+      "sha256": "938f5afd54ddb74710ee68ee9d6a64d1adaf90ea789f026e7cbe5291fd572313",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/trade-switch.test.ts",
+      "source": "app/src/trade-switch.test.ts",
+      "nature": "copie conforme",
+      "role": "Tests du changement d’actif pendant une confirmation ou un envoi",
+      "sha256": "fca5107670184d3b4c85b4e45f66418a376b11a222c10e34d89a4bb234cc1da3",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/safe-html.test.ts",
+      "source": "app/src/safe-html.test.ts",
+      "nature": "copie conforme",
+      "role": "Tests du gabarit sûr (échappement, imbrication, refus d’une chaîne brute) et de la politique Trusted Types",
+      "sha256": "91749e19208e5a2b18ea4a244e4702b535a71976d2b16d879cd6cae2a6285106",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/agent-vault.test.ts",
+      "source": "app/src/agent-vault.test.ts",
+      "nature": "copie conforme",
+      "role": "Tests du coffre et de la migration des clés en clair",
+      "sha256": "8e611839381ed36bf587c8b49d89e8e47f2cc4adde3a54720b2d954e71f5568b",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/trade-safety.test.ts",
+      "source": "app/src/trade-safety.test.ts",
+      "nature": "copie conforme",
+      "role": "Tests de sûreté des envois d’ordres",
+      "sha256": "6006d9bee69700527a7e94a2f59f4da2d3c591a2bb4a71429d7d98d4fd99fd31",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/protect-sync.test.ts",
+      "source": "app/src/protect-sync.test.ts",
+      "nature": "copie conforme",
+      "role": "Tests des protections (stop loss, take profit)",
+      "sha256": "e2a24acdd5a01058723e7c0fa22720fb199dd2a57c4b765db0d8b4d389f73043",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/tp-split.test.ts",
+      "source": "app/src/tp-split.test.ts",
+      "nature": "copie conforme",
+      "role": "Tests du découpage des take profit",
+      "sha256": "6c434d86d1c2ff911679d9d493d576d6b5812bfeb62e954383c05d838511d032",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/hl-metamask.test.ts",
+      "source": "app/src/hl-metamask.test.ts",
+      "nature": "copie conforme",
+      "role": "Tests de la détection du portefeuille (EIP-6963, plusieurs portefeuilles, repli window.ethereum)",
+      "sha256": "e4abb1428a718a5dee1aaf0368b0172041fb4abe35a5bdece661fc9557f1992c",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/hyperliquid-wallet-discovery.test.ts",
+      "source": "app/src/hyperliquid-wallet-discovery.test.ts",
+      "nature": "copie conforme",
+      "role": "Tests de la relance au clic (connexion, activation) et des écouteurs du portefeuille choisi",
+      "sha256": "3a5d9098bad351a9f4e03479af998f0f29c2a6e64dc09d7c79df948e634d168b",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/trade-ui.ts",
+      "source": "app/src/trade-ui.ts",
+      "nature": "copie conforme",
+      "role": "Interface de trading : boutons qui déclenchent connexion, signatures, révocation (lecture seule, non compilé)",
+      "sha256": "5490b8029e2a89f531e8147f8d8037cd04575f3b4b126bc936a18364b711c39f",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/ui/positions-panel.ts",
+      "source": "app/src/ui/positions-panel.ts",
+      "nature": "copie conforme",
+      "role": "Panneau des positions (renderPositions) : boutons Fermer, Point mort, Annuler (testé par trade-switch.test.ts)",
+      "sha256": "a5126044478e59354049d8a03a469a7882ff1d9b85e48b6d3bb67598e9840db0",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/ui/coin-logo.ts",
+      "source": "app/src/ui/coin-logo.ts",
+      "nature": "copie conforme",
+      "role": "Dépendance de positions-panel.ts (logo d’un actif, HTML échappé)",
+      "sha256": "f2bb7d08e3a3e393313cdabab6bd7f650063fc9ce8ba92cac67d38460f26e5f6",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/ui/dom.ts",
+      "source": "app/src/ui/dom.ts",
+      "nature": "copie conforme",
+      "role": "Dépendance de positions-panel.ts (écritures du DOM, par safe-html.ts)",
+      "sha256": "d6bc52ea3a1d29282bcb4f3fee681327a5169b0f49f937f1101aa03b11d8ef44",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "contexte/security-headers.ts",
+      "source": "app/security-headers.ts",
+      "nature": "copie conforme",
+      "role": "CSP et en-têtes de sécurité de l’application en ligne (lecture seule, non compilé)",
+      "sha256": "068cf00e60f6a4680e5307335cbc93c80f3d9ee0de7cd0f7404500d1da04fd50",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/asset.ts",
+      "source": "app/src/asset.ts",
+      "nature": "SUBSTITUT",
+      "role": "Actif affiché (BTC) — remplace un module sans lien avec le portefeuille",
+      "sha256": "d3a834c481abdb557bc85190d912ff6c7a4bb5d9c6892b8270da1ca5cc6c8311"
+    },
+    {
+      "fichier": "src/wallet.test.ts",
+      "source": "app/src/core.test.ts",
+      "nature": "EXTRAIT",
+      "role": "Tests de la signature MetaMask, de la révocation et des comptes autorisés",
+      "sha256": "d80dc83ab5fe69773d4faba84968d29c19f747523e8db8a7ebc2613f4fce258f"
+    },
+    {
+      "fichier": "src/chart.ts",
+      "source": "app/src/chart/shared.ts",
+      "nature": "EXTRAIT",
+      "role": "Type TradeLine lu par trade-switch.ts",
+      "sha256": "2f54b31f0263efb5c98197cb604da05af5a760068cc9aa972d8d9d8d86b7a196"
+    },
+    {
+      "fichier": "src/coin-picker.ts",
+      "source": "app/src/coin-picker.ts",
+      "nature": "SUBSTITUT",
+      "role": "rowPrice (copie) et chooseCoin (sans effet), lus par positions-panel.ts",
+      "sha256": "71a7f8a6adefebe20328c58578e5b2b5ffd8b029cf609f73b15ef51d97e447e8"
+    },
+    {
+      "fichier": "src/ui/settings.ts",
+      "source": "app/src/ui/settings.ts",
+      "nature": "SUBSTITUT",
+      "role": "Type des réglages lus par positions-panel.ts",
+      "sha256": "0555fedff327e0ef0610f6b19cb9f5abf647b04ce876004d094ad6dd3f013836"
+    },
+    {
+      "fichier": "src/hl-network.ts",
+      "source": "app/src/hl-network.ts",
+      "nature": "copie conforme",
+      "role": "Sélection du réseau Hyperliquid (mainnet / testnet) et garde-fou",
+      "sha256": "64bf943e7352f9322ac79f49c1cceec817a803860ec8bb1d41e085bcafce1c59",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/scale-orders.ts",
+      "source": "app/src/scale-orders.ts",
+      "nature": "copie conforme",
+      "role": "Ordres échelonnés (scale orders) et TWAP",
+      "sha256": "286a4a55ccd37499d865bbd9ea6227a10ae7e51a42340b1b0ca94f5be6459f16",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/hip3-meta.ts",
+      "source": "app/src/hip3-meta.ts",
+      "nature": "copie conforme",
+      "role": "Métadonnées HIP-3 lues par coin-logo.ts",
+      "sha256": "034a7e33a45298d5675c94613537cbf1591764538bfbb1c3ec5a9fd3d4a5311b",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/ui/icons.ts",
+      "source": "app/src/ui/icons.ts",
+      "nature": "copie conforme",
+      "role": "Icônes SVG sûres (safe-html) lues par positions-panel.ts",
+      "sha256": "b44197259988741881933469e96b8f139512cd912565f9b092782051ea1edf42",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/i18n/index.ts",
+      "source": "app/src/i18n/index.ts",
+      "nature": "copie conforme",
+      "role": "Internationalisation (t, intlLocale)",
+      "sha256": "2b6de46936a18565cb8d9e93d144ad30ff480231ef3c8a42160eec2be38b90c2",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/i18n/en.ts",
+      "source": "app/src/i18n/en.ts",
+      "nature": "copie conforme",
+      "role": "Traductions anglaises",
+      "sha256": "736189244a7f89e28f7c96dc7f3129e3b7e7f15a9ade435e9c44b6d528f13a90",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/i18n/fr.ts",
+      "source": "app/src/i18n/fr.ts",
+      "nature": "copie conforme",
+      "role": "Traductions françaises",
+      "sha256": "8bf489e5e92338079e11e2deff3e505d9f5a62bed79bacd821ec5fbfc5a3e8b5",
+      "modifieDepuisCommit": false
+    }
+  ]
+}
