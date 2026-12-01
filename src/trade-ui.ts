@@ -24,6 +24,7 @@ import { connectButton, RISK_ACK_KEY, riskNotice } from './metamask-help';
 import { renderPositions } from './ui/positions-panel';
 import { SHARE_ICON } from './ui/icons';
 import { createConfirm, exitResult, TradeGate, tpShare, tradeLines } from './trade-switch';
+import { revokeBeforeLogout, setBeforeLogout } from './trade-logout';
 import { coinQty as btc, priceStep, roundStep, shortAddr, signedUsdc as signedUsd, usdc as usd } from './format';
 import * as desk from './scale-orders';
 import * as oc from './one-click';
@@ -193,6 +194,12 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
    * de chaque ordre (titre et ligne « Actif », SEC-24) ; le compte est ajouté en tête quand plusieurs sont suivis.
    */
   function confirm(hl: Hyperliquid, c: calc.Confirmation): Promise<boolean> {
+    // Audit MetaMask (01/12/2026) : une confirmation déjà ouverte gagne. Son contenu n'est pas touché (sinon le clic
+    // destiné à la première validerait la seconde) ; la nouvelle demande est refusée, avec un mot.
+    if (confirmBox.isOpen()) {
+      toast(c.title, tx('tradeUi.confirmAlreadyOpen'));
+      return Promise.resolve(false);
+    }
     const { title, warn, tone, ok } = c;
     let rows = c.rows;
     if (multi()) rows = [[tx('tradeUi.account'), `${tag(hl)} · ${shortAddr(hl.state.address!)}`], ...rows];
@@ -526,10 +533,17 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
     await run(hl, 'TWAP', () => hl.twap(coin, buy, r.size, minutes, reduce, randomize));
   }
 
-  /** Annulation d'un TWAP en un clic (MAJ-0021) : elle ne fait que réduire le risque. */
-  function cancelTwapOrder(hl: Hyperliquid, coin: string, id: number): void {
+  /**
+   * Annulation d'un TWAP (MAJ-0021). Audit MetaMask (01/12/2026) : confirmée, comme celle d'un ordre ; annuler un TWAP
+   * « réduire seulement » laisse la position ouverte pour le reste, ce n'est pas qu'une réduction du risque.
+   */
+  async function cancelTwapOrder(hl: Hyperliquid, coin: string, id: number): Promise<void> {
     if (!stillOn(hl, coin)) return;
-    void run(hl, 'Annulation du TWAP', async () => {
+    const tw = calc.twapToCancel(hl.state, id, coin);
+    if (!tw) return toast(tx('tradeUi.twapNotCanceled'), tx('tradeUi.twapNotFound', { id }));
+    const ok = await confirm(hl, calc.twapCancelConfirmation(tw));
+    if (!ok || !stillOn(hl, coin)) return;
+    await run(hl, 'Annulation du TWAP', async () => {
       await hl.cancelTwap(coin, id);
       return tx('tradeUi.twapCanceled', { id: id });
     });
@@ -683,6 +697,7 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
         el.body,
         html`${tabs}
         ${second ? html`<p class="note">${tx('tradeUi.secondAccountMetamaskLets')}</p>` : ''}
+        ${s.keyNote ? html`<p class="note hl-key-note">${s.keyNote}</p>` : ''}
         <div class="hl-acts">${connectButton(busy)}</div>
         <details class="more"><summary>${tx('tradeUi.trackAnAddressWithout')}</summary>
           <form class="hl-watch" data-act="watch"><input name="addr" placeholder="${tx('tradeUi.0xReadOnly')}" autocomplete="off" spellcheck="false" /><button type="submit">${tx('tradeUi.track')}</button></form>
@@ -1055,6 +1070,27 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
     toast(`${prefix(hl)}${tx('tradeUi.accountForgotten')}`, tx('tradeUi.keyErasedFromThis'));
   }
 
+  /**
+   * Déconnexion volontaire depuis le menu Compte (audit MetaMask, 01/12/2026, `trade-logout.ts`) : chaque compte suivi
+   * dont l'agent est encore autorisé (trading activé, ou agent connu sans clé ici) se voit proposer sa révocation, sur
+   * le modèle de « Oublier ». Vrai : la déconnexion continue ; faux : l'utilisateur l'abandonne.
+   */
+  async function revokeAgentsBeforeLogout(): Promise<boolean> {
+    // Clés en cours de lecture (page tout juste chargée) : attendues, sinon un agent serait oublié sans être proposé.
+    await Promise.all(accounts.map(a => a.whenKeyReady().catch(() => {})));
+    const withAgent = accounts.filter(a => a.state.address && (a.state.trading || a.state.orphanAgent));
+    const items = withAgent.map(hl => ({
+      hl,
+      until: hl.state.agentUntil ?? hl.state.orphanAgent?.until ?? null,
+      revoke: () => run(hl, tx('tradeUi.agentRevocation'), async () => (await hl.revokeAgent()).text, 'account'),
+    }));
+    return revokeBeforeLogout(items, async (kind, { hl, until }) => {
+      if (kind === 'revoke') return await confirm(hl, calc.logoutRevokeConfirmation(until));
+      return await confirm(hl, calc.logoutAnywayConfirmation(until));
+    });
+  }
+  setBeforeLogout(revokeAgentsBeforeLogout);
+
   // ───────────── Événements de la carte ─────────────
 
   /**
@@ -1141,7 +1177,7 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
     else if (act === 'scale-clear') {
       scale.low = scale.high = null;
       render();
-    } else if (t.dataset.twapCancel) cancelTwapOrder(hl, t.dataset.coin ?? '', Number(t.dataset.twapCancel));
+    } else if (t.dataset.twapCancel) void cancelTwapOrder(hl, t.dataset.coin ?? '', Number(t.dataset.twapCancel));
     else if (t.dataset.desk) {
       deskMode = t.dataset.desk === 'scale' ? 'scale' : t.dataset.desk === 'twap' ? 'twap' : 'simple';
       render();

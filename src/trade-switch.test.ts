@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BTC_SPEC, setAsset, type AssetSpec } from './asset';
 import { CoinChangedError, Hyperliquid } from './hyperliquid';
-import { createConfirm, TradeGate, tradeLines } from './trade-switch';
+import { CONFIRM_ARM_MS, createConfirm, TradeGate, tradeLines } from './trade-switch';
 import { memoryStorage } from './test-support/fake-socket';
 
 // Lot 2 du changement d'actif à chaud (docs/CHANGEMENT-ACTIF-A-CHAUD.md, § 3) : garanties du trading pendant et
@@ -143,26 +143,128 @@ describe('gel : confirmation ouverte annulée', () => {
     return { dialog, ok: okBtn, cancel };
   }
 
-  it('freeze (cancelOpen) résout la confirmation ouverte à « annulé » et ferme la fenêtre', async () => {
+  /** Horloge factice (01/12/2026) : le délai d'armement se teste sans attendre. */
+  function clock() {
+    let now = 1_000;
+    return { now: () => now, advance: (ms: number) => void (now += ms) };
+  }
+  const click = (el: EventTarget) => el.dispatchEvent(new Event('click'));
+
+  it('freeze (cancelOpen) résout la confirmation ouverte à « annulé » et ferme la fenêtre, même avant le délai', async () => {
     const p = parts();
-    const confirm = createConfirm(p as never);
+    const c = clock();
+    const confirm = createConfirm(p as never, CONFIRM_ARM_MS, c.now);
     const asked = confirm.ask();
     expect(p.dialog.open).toBe(true);
+    expect(confirm.isOpen()).toBe(true);
     confirm.cancelOpen();
     await expect(asked).resolves.toBe(false);
     expect(p.dialog.open).toBe(false);
+    expect(confirm.isOpen()).toBe(false);
     // Un clic tardif sur « Confirmer » ne change rien.
-    p.ok.dispatchEvent(new Event('click'));
+    c.advance(CONFIRM_ARM_MS);
+    click(p.ok);
     await expect(asked).resolves.toBe(false);
   });
 
-  it('sans gel, « Confirmer » confirme (comportement inchangé)', async () => {
+  it('sans gel, « Confirmer » confirme une fois le délai d’armement passé (comportement inchangé)', async () => {
     const p = parts();
-    const confirm = createConfirm(p as never);
+    const c = clock();
+    const confirm = createConfirm(p as never, CONFIRM_ARM_MS, c.now);
     const asked = confirm.ask();
-    p.ok.dispatchEvent(new Event('click'));
+    c.advance(CONFIRM_ARM_MS);
+    click(p.ok);
     await expect(asked).resolves.toBe(true);
+    expect(confirm.isOpen()).toBe(false);
     confirm.cancelOpen(); // plus rien d'ouvert : sans effet
+  });
+
+  it('délai d’armement : « Confirmer » ignoré pendant 300 ms, accepté ensuite ; « Annuler » jamais retardé', async () => {
+    expect(CONFIRM_ARM_MS).toBe(300);
+    const p = parts();
+    const c = clock();
+    const confirm = createConfirm(p as never, CONFIRM_ARM_MS, c.now);
+    let settled: boolean | null = null;
+    const asked = confirm.ask().then(v => (settled = v));
+    click(p.ok); // aussitôt ouverte
+    c.advance(CONFIRM_ARM_MS - 1);
+    click(p.ok); // 299 ms
+    await Promise.resolve();
+    expect(settled).toBeNull();
+    expect(p.dialog.open).toBe(true);
+    c.advance(1);
+    click(p.ok); // 300 ms
+    await expect(asked).resolves.toBe(true);
+
+    // « Annuler » aussitôt après l'ouverture : accepté.
+    const second = confirm.ask();
+    click(p.cancel);
+    await expect(second).resolves.toBe(false);
+    expect(p.dialog.open).toBe(false);
+
+    // Échap (fermeture de la fenêtre par le navigateur) : accepté aussitôt aussi.
+    const third = confirm.ask();
+    p.dialog.close();
+    await expect(third).resolves.toBe(false);
+  });
+
+  it('délai par défaut : Date.now et 300 ms', async () => {
+    vi.useFakeTimers({ now: 5_000 });
+    try {
+      const p = parts();
+      const confirm = createConfirm(p as never);
+      const asked = confirm.ask();
+      click(p.ok);
+      vi.setSystemTime(5_000 + CONFIRM_ARM_MS);
+      click(p.ok);
+      await expect(asked).resolves.toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('une seconde demande pendant qu’une confirmation est ouverte est refusée ; la première reste ouverte et se résout', async () => {
+    const p = parts();
+    const c = clock();
+    const confirm = createConfirm(p as never, CONFIRM_ARM_MS, c.now);
+    let shown = 0;
+    const show = p.dialog.showModal.bind(p.dialog);
+    p.dialog.showModal = () => {
+      shown++;
+      show();
+    };
+    const first = confirm.ask();
+    c.advance(100);
+    await expect(confirm.ask()).resolves.toBe(false);
+    expect(shown).toBe(1); // la fenêtre n'a pas été rouverte
+    expect(p.dialog.open).toBe(true);
+    expect(confirm.isOpen()).toBe(true);
+    // Le délai d'armement court toujours depuis l'ouverture de la PREMIÈRE.
+    c.advance(CONFIRM_ARM_MS - 100);
+    click(p.ok);
+    await expect(first).resolves.toBe(true);
+    expect(confirm.isOpen()).toBe(false);
+  });
+
+  it('confirmations successives (prix à plus de 10 %, stop proposé après une annulation) : inchangées', async () => {
+    const p = parts();
+    const c = clock();
+    const confirm = createConfirm(p as never, CONFIRM_ARM_MS, c.now);
+    const first = confirm.ask();
+    c.advance(CONFIRM_ARM_MS);
+    click(p.ok);
+    await expect(first).resolves.toBe(true);
+    // La seconde s'ouvre une fois la première terminée, avant l'événement « close » de celle-ci (émis plus tard).
+    const second = confirm.ask();
+    expect(p.dialog.open).toBe(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(p.dialog.open).toBe(true); // le « close » de la première ne la referme pas
+    // Son propre délai d'armement : un clic immédiat est ignoré.
+    click(p.ok);
+    c.advance(CONFIRM_ARM_MS);
+    click(p.ok);
+    await expect(second).resolves.toBe(true);
   });
 });
 

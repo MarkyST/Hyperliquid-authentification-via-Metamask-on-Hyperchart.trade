@@ -96,6 +96,11 @@ describe('SEC-24 · chaque confirmation d’ordre nomme l’actif', () => {
       }
     });
 
+    it(`annulation d’un TWAP (${coin}, 01/12/2026)`, () => {
+      const tw = { id: 7, coin, buy: false, size: 0.5, executed: 0.1, endsAt: Date.UTC(2026, 11, 1, 15, 30), reduceOnly: true };
+      namesAsset(calc.twapCancelConfirmation(tw), coin);
+    });
+
     it(`take profit, stop loss, stop au point mort, TP partiel (${coin})`, () => {
       const p = position();
       const base = { coin, position: p, mid: 105_000, split: split([], p), currentSl: undefined };
@@ -126,6 +131,8 @@ describe('SEC-24 · chaque confirmation d’ordre nomme l’actif', () => {
     // Entrée (et sa confirmation renforcée de prix éloigné, 23/11/2026), TP partiel, TP / SL, fermeture, annulation,
     // déplacement (et sa confirmation renforcée), ordres échelonnés (et leur confirmation renforcée), TWAP et activation
     // du One-Click (MAJ-0021), avant l'activation et révocation (23/11/2026), puis les deux fenêtres de « Oublier ».
+    // Audit MetaMask (01/12/2026) : annulation d'un TWAP (après le lancement), et les deux fenêtres de la déconnexion
+    // avec un agent encore autorisé (après « Oublier »).
     expect(calls).toEqual([
       'd',
       'd.far',
@@ -138,11 +145,14 @@ describe('SEC-24 · chaque confirmation d’ordre nomme l’actif', () => {
       'sc',
       'scFar',
       'tw',
+      'calc.twapCancelConfirmation(tw',
       'calc.oneClickConfirmation(',
       'pre',
       'calc.revokeConfirmation(agent',
       '{',
       '{',
+      'calc.logoutRevokeConfirmation(until',
+      'calc.logoutAnywayConfirmation(until',
     ]);
     expect(src).toContain('const pre = calc.activationConfirmation(check);');
     expect(src).toContain("const far = o.kind === 'limit' ? calc.farPriceConfirmation(");
@@ -155,6 +165,7 @@ describe('SEC-24 · chaque confirmation d’ordre nomme l’actif', () => {
       'farPriceConfirmation',
       'scaleConfirmation',
       'twapConfirmation',
+      'twapCancelConfirmation',
       'oneClickConfirmation',
     ])
       expect(src).toContain(`calc.${fn}(`);

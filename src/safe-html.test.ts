@@ -52,6 +52,19 @@ describe('gabarit html', () => {
     expect(String(EMPTY_HTML)).toBe('');
   });
 
+  it('joinHtml refuse un élément ou un séparateur qui n’est pas un fragment sûr (audit MetaMask, 01/12/2026)', () => {
+    // Valeurs forcées au typage (comme une valeur `any`) : le typage ne les arrête pas, l'exécution si.
+    const raw = '<img src=x onerror=alert(1)>' as unknown as SafeHtml;
+    const fake = { toString: () => '<script>alert(1)</script>' } as unknown as SafeHtml;
+    expect(() => joinHtml([html`<a>`, raw])).toThrow(TypeError);
+    expect(() => joinHtml([fake])).toThrow(TypeError);
+    expect(() => joinHtml([html`<a>`, html`<b>`], raw)).toThrow(TypeError);
+    expect(() => joinHtml([html`<a>`, html`<b>`], fake)).toThrow(TypeError);
+    expect(() => joinHtml(raw as unknown as SafeHtml[])).toThrow(TypeError);
+    // Une liste vide reste admise.
+    expect(String(joinHtml([]))).toBe('');
+  });
+
   it('refuse un faux gabarit (tableau fabriqué à la main) et un objet imitant SafeHtml', () => {
     const forged = ['<img src=x onerror=alert(1)>'] as unknown as TemplateStringsArray;
     expect(() => html(forged)).toThrow(TypeError);

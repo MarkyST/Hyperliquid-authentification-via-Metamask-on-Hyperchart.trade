@@ -12,6 +12,7 @@ import {
 import { marketBound } from './hl-wires';
 import { buyingPower, planTicket, positionAfter, SIZE_NUDGE, usdcForRisk, type MergedPosition, type TicketPlan } from './ticket';
 import type { ScaleDist } from './scale-orders';
+import type { HlTwap } from './hl-types';
 import * as f from './format';
 import { coinQty as btc, shortAddr, signedUsdc as signedUsd, usdc as usd } from './format';
 import { getLocale, intlLocale, t as tx } from './i18n';
@@ -809,6 +810,37 @@ export function revokeConfirmation(agent: { address: string | null; until: numbe
   };
 }
 
+/** « jusqu'au 8 décembre 2026 », ou « sans échéance connue ». */
+const untilText = (until: number | null) => (until ? tx('tradeCalc.untilDate', { date: dateText(until) }) : tx('tradeCalc.untilUnknown'));
+
+/**
+ * Déconnexion volontaire avec un agent encore autorisé (audit MetaMask, 01/12/2026), première fenêtre : le révoquer
+ * avant (une signature MetaMask). Action du compte, pas d'un ordre : aucun actif à nommer.
+ */
+export function logoutRevokeConfirmation(until: number | null): Confirmation {
+  return {
+    title: tx('tradeCalc.logoutRevokeTitle'),
+    rows: [
+      [tx('tradeCalc.authorizedUntil'), until ? dateText(until) : tx('tradeCalc.expiryUnknown')],
+      [tx('tradeCalc.signature'), tx('tradeCalc.oneInMetamaskBy')],
+    ],
+    warn: tx('tradeCalc.logoutRevokeWarn', { until: untilText(until) }),
+    tone: 'flat',
+    ok: tx('tradeCalc.logoutRevokeOk'),
+  };
+}
+
+/** Seconde fenêtre (révocation refusée ou échouée) : se déconnecter sans révoquer ; refusée, la déconnexion est abandonnée. */
+export function logoutAnywayConfirmation(until: number | null): Confirmation {
+  return {
+    title: tx('tradeCalc.logoutAnywayTitle'),
+    rows: [[tx('tradeCalc.authorizedUntil'), until ? dateText(until) : tx('tradeCalc.expiryUnknown')]],
+    warn: tx('tradeCalc.logoutAnywayWarn', { until: untilText(until) }),
+    tone: 'down',
+    ok: tx('tradeCalc.logoutAnywayOk'),
+  };
+}
+
 /**
  * Avant l'activation du trading (23/11/2026) : ce qui doit être su AVANT de signer. Null quand il n'y a rien à
  * signaler (coffre disponible, aucun autre agent HyperChart autorisé).
@@ -1055,6 +1087,39 @@ export function twapConfirmation(
     warn: tx('tradeCalc.twapWarning'),
     tone: buy ? 'up' : 'down',
     ok: 'Lancer le TWAP',
+  };
+}
+
+/**
+ * TWAP à annuler, retrouvé par son identifiant et son actif dans la liste du compte suivi (celle affichée par la carte) ;
+ * null s'il est introuvable : rien ne part à l'aveugle.
+ */
+export function twapToCancel(s: Pick<HlState, 'address' | 'twaps' | 'twapsUser'>, id: number, coin: string): HlTwap | null {
+  if (!s.address || s.twapsUser !== s.address) return null;
+  return s.twaps?.find(x => x.id === id && x.coin === coin) ?? null;
+}
+
+/**
+ * Annulation d'un TWAP (audit MetaMask, 01/12/2026) : elle passe par une confirmation, comme celle d'un ordre. Annuler un
+ * TWAP « réduire seulement » laisse ouverte la part de la position qu'il devait encore fermer : c'est dit.
+ */
+export function twapCancelConfirmation(
+  tw: Pick<HlTwap, 'id' | 'coin' | 'buy' | 'size' | 'executed' | 'endsAt' | 'reduceOnly'>,
+): Confirmation {
+  return {
+    title: tx('tradeCalc.twapCancelTitle', { id: tw.id, coin: tw.coin }),
+    rows: [
+      assetRow(tw.coin),
+      [tx('tradeCalc.twapSide'), tw.buy ? tx('tradeCalc.twapBuy') : tx('tradeCalc.twapSell')],
+      [tx('tradeCalc.twapExecuted'), tx('tradeCalc.filledOfTotal', { filled: btc(tw.executed), total: btc(tw.size) })],
+      [
+        tx('tradeCalc.twapEndsAt'),
+        new Date(tw.endsAt).toLocaleString(intlLocale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }),
+      ],
+    ],
+    warn: tw.reduceOnly ? tx('tradeCalc.twapCancelReduceWarning') : '',
+    tone: 'flat',
+    ok: tx('tradeCalc.twapCancelOk'),
   };
 }
 

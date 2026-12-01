@@ -83,8 +83,15 @@ export function httpsUrl(url: unknown): string | null {
 /** Fragment vide (équivalent de html``). */
 export const EMPTY_HTML = html``;
 
-/** Assemble des fragments sûrs, séparés éventuellement par un fragment sûr. */
+/**
+ * Assemble des fragments sûrs, séparés éventuellement par un fragment sûr. Audit MetaMask (01/12/2026) : chaque élément
+ * et le séparateur sont contrôlés (`instanceof SafeHtml`, comme `setHtml`) ; une chaîne passée par une valeur typée
+ * `any` ne devient jamais du HTML de confiance.
+ */
 export function joinHtml(parts: readonly SafeHtml[], separator: SafeHtml = EMPTY_HTML): SafeHtml {
+  if (!(separator instanceof SafeHtml)) throw new TypeError('joinHtml : séparateur SafeHtml attendu (html`…`)');
+  if (!Array.isArray(parts)) throw new TypeError('joinHtml : liste de fragments SafeHtml attendue');
+  for (const p of parts) if (!(p instanceof SafeHtml)) throw new TypeError('joinHtml : fragment SafeHtml attendu (html`…`)');
   return make(parts.map(p => p.toString()).join(separator.toString()));
 }
 

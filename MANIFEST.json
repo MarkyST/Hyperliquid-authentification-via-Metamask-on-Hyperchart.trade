@@ -1,7 +1,7 @@
 {
-  "genereLe": "2026-11-30T23:20:25.205Z",
-  "commitSource": "8e8a1a3f7d742c6fa07b5b617d6c5fec341439c9",
-  "commitExport": "e9bd78c24836a91a6eeedac5f1876e374dedafef",
+  "genereLe": "2026-12-01T07:29:17.181Z",
+  "commitSource": "05ac81f5a447ede44ec625d4fb4e160d36b43318",
+  "commitExport": "b42f1757ebe061b44b909e5fd9e8910369749d1a",
   "noteCommit": "commitSource est le commit de référence (--commit) : les sources publiées y sont identiques à celles de commitExport, le commit depuis lequel l’export a été lancé.",
   "note": "Chaque fichier est la copie du commit commitSource (modifieDepuisCommit = false), sauf avertissement ci-dessus.",
   "fichiers": [
@@ -10,7 +10,7 @@
       "source": "app/src/hyperliquid.ts",
       "nature": "copie conforme",
       "role": "Compte Hyperliquid : connexion MetaMask, agent de trading, signatures, ordres",
-      "sha256": "af355e05bfbf6d81de87047d98d5da046208451d02d5243e0d58f41e16089aa3",
+      "sha256": "3ab329ca7440363866bf13ee514fd4890b7e0c452a54ae46a4bff85dcff2c2cc",
       "modifieDepuisCommit": false
     },
     {
@@ -154,7 +154,7 @@
       "source": "app/src/i18n/en.ts",
       "nature": "copie conforme",
       "role": "Traductions anglaises",
-      "sha256": "3e622640ad91c2ed8f3f8dc6e4f0e5a2f2f2d2061118bab059a24231a1394e2a",
+      "sha256": "1309aea241e8708acfac246e5e4d78795b22e3f226f7ff49bd7901d562779fd1",
       "modifieDepuisCommit": false
     },
     {
@@ -162,7 +162,7 @@
       "source": "app/src/i18n/fr.ts",
       "nature": "copie conforme",
       "role": "Traductions françaises",
-      "sha256": "2583216eb3659cf59ae112c56c9ec3a404dac5a8ed38595f60c2224c917852f5",
+      "sha256": "96cde6a3d061a21af1653e207ac25cc7c723ca1bc7829fe406863cb2c2b677ed",
       "modifieDepuisCommit": false
     },
     {
@@ -170,7 +170,7 @@
       "source": "app/src/trade-calc.ts",
       "nature": "copie conforme",
       "role": "Calculs du ticket et texte des confirmations d’ordres (actif, sens, taille, prix, avertissements)",
-      "sha256": "a617893c43d37e962b85b42e2eccaf9d28e6adca888412c1c080ec84c2972519",
+      "sha256": "5526bec3e0cdbc4504659cc013eb643bcc295ee45e3416dd8c52457a0b878bf8",
       "modifieDepuisCommit": false
     },
     {
@@ -182,11 +182,19 @@
       "modifieDepuisCommit": false
     },
     {
+      "fichier": "src/trade-logout.ts",
+      "source": "app/src/trade-logout.ts",
+      "nature": "copie conforme",
+      "role": "Déconnexion volontaire : révocation de l’agent encore autorisé proposée, compte par compte, avant d’effacer sa clé",
+      "sha256": "28f4c09a965dca149363fbb134f5daa7fef0184ff11bd8101d9d024c6df70ab8",
+      "modifieDepuisCommit": false
+    },
+    {
       "fichier": "src/trade-switch.ts",
       "source": "app/src/trade-switch.ts",
       "nature": "copie conforme",
       "role": "Changement d’actif à chaud : gel du trading, confirmation annulée, lignes des ordres par actif",
-      "sha256": "3e9fd367da0a39ea1f458c59c887a60f6adb350ad682faf37791764e161c0fcb",
+      "sha256": "daf4bd1d04ba2031b938f0e3eab4f3405e0e1c9ed75517a71baf8787eca3647c",
       "modifieDepuisCommit": false
     },
     {
@@ -194,7 +202,7 @@
       "source": "app/src/safe-html.ts",
       "nature": "copie conforme",
       "role": "Gabarit HTML échappé par construction et politique Trusted Types « hyperchart » (seule écriture de HTML)",
-      "sha256": "33319b1c34e55e6913af50b4077a7cefda841ed6b359c2b90ed32cb4bdd7cf9f",
+      "sha256": "a280efd38c9e04336430ce8f55fafd17aca51bda7d07a0a28dc1cb4d059be835",
       "modifieDepuisCommit": false
     },
     {
@@ -210,7 +218,7 @@
       "source": "app/src/trade-confirm-asset.test.ts",
       "nature": "copie conforme",
       "role": "Tests : l’actif nommé dans chaque confirmation est celui de l’ordre envoyé",
-      "sha256": "938f5afd54ddb74710ee68ee9d6a64d1adaf90ea789f026e7cbe5291fd572313",
+      "sha256": "62471803d60970471859031d19f5b1b7c00cbd294fc4b99a103daac4be16caf2",
       "modifieDepuisCommit": false
     },
     {
@@ -218,7 +226,7 @@
       "source": "app/src/trade-switch.test.ts",
       "nature": "copie conforme",
       "role": "Tests du changement d’actif pendant une confirmation ou un envoi",
-      "sha256": "fca5107670184d3b4c85b4e45f66418a376b11a222c10e34d89a4bb234cc1da3",
+      "sha256": "ea8bdc76c19f216e0fd2568b97ee490952cb7f59ae1a2dc145bdc26eb8508bd8",
       "modifieDepuisCommit": false
     },
     {
@@ -226,7 +234,7 @@
       "source": "app/src/safe-html.test.ts",
       "nature": "copie conforme",
       "role": "Tests du gabarit sûr (échappement, imbrication, refus d’une chaîne brute) et de la politique Trusted Types",
-      "sha256": "91749e19208e5a2b18ea4a244e4702b535a71976d2b16d879cd6cae2a6285106",
+      "sha256": "13a8d61071358423b1b9ba2bfdae07e8a14c99e22aaa105afbacbb3248e41c63",
       "modifieDepuisCommit": false
     },
     {
@@ -270,6 +278,14 @@
       "modifieDepuisCommit": false
     },
     {
+      "fichier": "src/audit-metamask-2026-12-01.test.ts",
+      "source": "app/src/audit-metamask-2026-12-01.test.ts",
+      "nature": "copie conforme",
+      "role": "Tests : annulation d’un TWAP confirmée, révocation avant déconnexion, garde par emplacement, onglet périmé",
+      "sha256": "7d876463c4994bc41e8e2e9a455f16912e28856deac6e54f9a42036b8c573c7b",
+      "modifieDepuisCommit": false
+    },
+    {
       "fichier": "src/hl-metamask.test.ts",
       "source": "app/src/hl-metamask.test.ts",
       "nature": "copie conforme",
@@ -290,7 +306,7 @@
       "source": "app/src/trade-ui.ts",
       "nature": "copie conforme",
       "role": "Interface de trading : boutons qui déclenchent connexion, signatures, révocation (lecture seule, non compilé)",
-      "sha256": "e2c0e04f6d27d475aa47dcba8beedd0c45800fef027f8f5b05d4b666eb4ac228",
+      "sha256": "5ec3bd37cd55053363bd58455503a49743c61e4f3663b989b33ea8f3bbe1fad4",
       "modifieDepuisCommit": false
     },
     {

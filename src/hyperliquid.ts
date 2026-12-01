@@ -213,6 +213,12 @@ export class Hyperliquid {
     walletNote: null,
   };
   private saved: Saved = {};
+  /**
+   * Onglet périmé (audit MetaMask, 01/12/2026) : un autre onglet a changé la connexion de cet emplacement (autre
+   * compte, autre agent, oubli). Ce que celui-ci garde en mémoire n'est plus à jour : il ne réécrit plus rien
+   * (`store`), ne trade plus (`ready`) et demande de recharger la page. Pas de resynchronisation à chaud.
+   */
+  private stale = false;
   /** Audit S-02 et MAJ-0030 : fournisseur dont les événements comptent (écouteurs posés une fois par objet). */
   private walletSource: object | null = null;
   /** Audit S-02 : MetaMask n'expose plus le compte suivi (autre compte choisi) : ordres et signatures gelés. */
@@ -330,7 +336,57 @@ export class Hyperliquid {
     }
     this.keyLoad = this.loadKey();
     this.listenWallet();
+    this.listenStorage();
     if (this.saved.address) void this.watch(this.saved.address);
+  }
+
+  // ───────────── Autres onglets (audit MetaMask, 01/12/2026) ─────────────
+
+  /**
+   * Écoute `storage` (émis seulement dans les AUTRES onglets du site : aucune boucle possible), une fois par objet.
+   * Sans fenêtre (tests, Node) : rien.
+   */
+  private listenStorage(): void {
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+    window.addEventListener('storage', e => this.storageChanged(e.key, e.newValue));
+  }
+
+  /**
+   * Un autre onglet a écrit `key` (null : stockage vidé). Seule la clé de cet emplacement compte (pas ses suffixes
+   * `:intents`, `:twap-unsure`). Autre compte suivi, autre agent, ou connexion supprimée alors qu'un compte est suivi
+   * ici : l'objet devient périmé (`stale`). Un changement qui ne touche ni l'adresse ni l'agent (échéance mise à jour)
+   * est ignoré. Aucune écriture en réaction.
+   */
+  storageChanged(key: string | null, newValue: string | null): void {
+    if (this.stale || (key !== null && key !== this.storeKey)) return;
+    let next: Saved | null = null;
+    if (newValue !== null)
+      try {
+        next = (JSON.parse(newValue) as Saved | null) ?? {};
+      } catch {
+        next = {};
+      }
+    const here = this.saved;
+    const same = (a: string | undefined, b: string | undefined) => (a ?? '').toLowerCase() === (b ?? '').toLowerCase();
+    const changed = next === null ? !!here.address : !same(next.address, here.address) || !same(next.agentAddress, here.agentAddress);
+    if (!changed) return;
+    this.stale = true;
+    // Clé en mémoire oubliée, trading coupé : rien ne part plus d'ici, rien n'est réécrit par-dessus l'autre onglet.
+    this.saved = { address: here.address };
+    this.sealed = null;
+    this.keptBox = null;
+    this.verifiedAgent = null;
+    this.exchange = null;
+    this.state.trading = false;
+    this.state.agentUntil = null;
+    this.state.orphanAgent = null;
+    this.state.keyNote = t('hyperliquid.staleTab');
+    this.emit();
+  }
+
+  /** Vrai si un autre onglet a changé la connexion de cet emplacement : recharger la page pour reprendre. */
+  get isStale(): boolean {
+    return this.stale;
   }
 
   // ───────────── Événements de MetaMask (audit S-02, 23/11/2026) ─────────────
@@ -610,6 +666,8 @@ export class Hyperliquid {
    * en mémoire pour la session). Les métadonnées de l'agent (adresse, compte, échéance) sont toujours écrites.
    */
   private store(): void {
+    // Onglet périmé (01/12/2026) : la connexion enregistrée appartient désormais à un autre onglet, rien n'est réécrit.
+    if (this.stale) return;
     const { address, agentKey, agentAddress, agentFor, agentUntil } = this.saved;
     const out: Saved = { address, agentAddress, agentFor, agentUntil };
     if (agentKey && this.sealed?.key === agentKey) out.agentSealed = this.sealed.box;
@@ -640,6 +698,8 @@ export class Hyperliquid {
     try {
       if (box) {
         const key = await openSecret(box, this.storeKey);
+        // Connexion changée par un autre onglet pendant le déchiffrement : la clé n'est pas reprise.
+        if (this.stale) return;
         if (key && /^0x[0-9a-fA-F]{64}$/.test(key)) {
           this.saved.agentKey = key as `0x${string}`;
           this.saved.agentAddress ??= privateKeyToAccount(key as `0x${string}`).address;
@@ -654,6 +714,7 @@ export class Hyperliquid {
       } else if (plain && /^0x[0-9a-fA-F]{64}$/.test(plain)) {
         this.saved.agentAddress ??= privateKeyToAccount(plain).address;
         const sealedBox = await sealSecret(plain, this.storeKey);
+        if (this.stale) return;
         this.sealed = sealedBox ? { key: plain, box: sealedBox } : null;
         this.state.keyNote = sealedBox ? null : KEY_SESSION_NOTE;
         // Réécrit sans la clé en clair : chiffrée si le coffre fonctionne, absente sinon (gardée en mémoire).
@@ -690,6 +751,7 @@ export class Hyperliquid {
     // Le compte affiché dans MetaMask d'abord, sinon le premier compte connecté qui n'est pas déjà suivi.
     const next = accounts.find(a => !exclude.includes(a));
     if (!next) throw new Error(t('hyperliquid.metamaskOnlyGivesAccounts', { accounts: accounts.map(shortAddr).join(', ') }));
+    await this.guardSlot(next);
     await this.watch(next);
   }
 
@@ -698,7 +760,22 @@ export class Hyperliquid {
     if (!/^0x[0-9a-fA-F]{40}$/.test(address.trim())) throw new Error(t('hyperliquid.invalidAddress0xFollowed'));
     const a = getAddress(address.trim());
     if (exclude.includes(a)) throw new Error(t('hyperliquid.thisAddressIsAlready'));
+    await this.guardSlot(a);
     await this.watch(a);
+  }
+
+  /**
+   * Garde de l'emplacement (audit MetaMask, 01/12/2026), avant `connect` et `watchAddress` : `watch` remplace la
+   * connexion enregistrée quand l'adresse change, et l'agent de l'ancien compte serait oublié sans être révoqué.
+   * L'emplacement suit déjà un AUTRE compte avec un agent connu (clé, adresse d'agent, forme chiffrée gardée) : refus,
+   * avant tout changement. Même compte, ou aucun agent : rien à dire. Onglet périmé (`stale`) : refus aussi.
+   */
+  private async guardSlot(next: string): Promise<void> {
+    await this.keyLoad;
+    if (this.stale) throw new Error(t('hyperliquid.staleTab'));
+    const s = this.saved;
+    const agentKnown = !!(s.agentKey || s.agentAddress || this.sealed || this.keptBox);
+    if (s.address && s.address !== next && agentKnown) throw new Error(t('hyperliquid.forgetAccountFirst', { addr: shortAddr(s.address) }));
   }
 
   /** Liste des agents autorisés du compte chez Hyperliquid (info `extraAgents`). */
@@ -734,6 +811,8 @@ export class Hyperliquid {
    */
   async revokeAgent(): Promise<{ verified: boolean | null; text: string }> {
     await this.keyLoad;
+    // Onglet périmé : la révocation par remplacement toucherait l'agent que l'autre onglet vient peut-être d'autoriser.
+    if (this.stale) throw new Error(t('hyperliquid.staleTab'));
     const eth = provider();
     if (!eth) throw new Error(noWallet());
     const owner = await this.connectedOwner(eth);
@@ -782,12 +861,14 @@ export class Hyperliquid {
     this.keptBox = null;
     this.verifiedAgent = null;
     this.store();
-    try {
-      localStorage.removeItem(intentsKey(this.storeKey));
-      localStorage.removeItem(legacyPendingKey(this.storeKey));
-    } catch {
-      /* rien */
-    }
+    // Onglet périmé (01/12/2026) : les intentions enregistrées sont peut-être celles du compte de l'autre onglet.
+    if (!this.stale)
+      try {
+        localStorage.removeItem(intentsKey(this.storeKey));
+        localStorage.removeItem(legacyPendingKey(this.storeKey));
+      } catch {
+        /* rien */
+      }
     this.memIntents = [];
     this.memOnlyIntents = false;
     this.exchange = null;
@@ -814,7 +895,8 @@ export class Hyperliquid {
       intents: [],
       trade: null,
       error: null,
-      keyNote: null,
+      // Onglet périmé : la remarque reste, l'emplacement ne se réutilise qu'après rechargement.
+      keyNote: this.stale ? t('hyperliquid.staleTab') : null,
       walletNote: null,
     };
     this.walletFrozen = false;
@@ -1297,6 +1379,14 @@ export class Hyperliquid {
   }
 
   private setupAgent(): void {
+    // Onglet périmé (01/12/2026) : plus jamais de trading ici, jusqu'au rechargement.
+    if (this.stale) {
+      this.exchange = null;
+      this.state.trading = false;
+      this.state.agentUntil = null;
+      this.state.orphanAgent = null;
+      return;
+    }
     if (this.agentExpired() && (this.saved.agentKey || this.saved.agentAddress || this.keptBox)) {
       // Agent périmé : Hyperliquid le refuse, plus rien à révoquer ; clé et métadonnées sont effacées du stockage.
       this.saved = { address: this.saved.address };
@@ -1350,6 +1440,7 @@ export class Hyperliquid {
    */
   async enableTrading(): Promise<{ agent: string }> {
     await this.keyLoad;
+    if (this.stale) throw new Error(t('hyperliquid.staleTab'));
     const eth = await waitProvider();
     if (!eth) throw new Error(noWallet());
     this.listenWallet(eth);
@@ -1383,6 +1474,8 @@ export class Hyperliquid {
 
   /** `auto` : recalage automatique des protections (jamais gelé par S-02 : il protège la position du compte suivi). */
   private ready(coin: string, auto = false): { ex: ExchangeClient; asset: Asset } {
+    // Onglet périmé (01/12/2026) : un autre onglet a changé la connexion ; rien ne part d'ici.
+    if (this.stale) throw new Error(t('hyperliquid.staleTab'));
     if (this.exchange && this.agentExpired()) {
       this.setupAgent();
       this.emit();

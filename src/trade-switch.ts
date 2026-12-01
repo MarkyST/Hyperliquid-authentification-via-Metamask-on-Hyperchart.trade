@@ -26,22 +26,38 @@ export interface ConfirmParts {
 }
 
 export interface Confirm {
-  /** Ouvre la fenêtre (son contenu est déjà écrit) ; vrai si l'utilisateur confirme. */
+  /**
+   * Ouvre la fenêtre (son contenu est déjà écrit) ; vrai si l'utilisateur confirme. Une confirmation déjà ouverte
+   * gagne (01/12/2026) : la nouvelle demande est refusée (`false`) sans toucher à la fenêtre ouverte.
+   */
   ask(): Promise<boolean>;
+  /** Une confirmation est-elle ouverte ? À tester avant d'écrire le contenu de la fenêtre. */
+  isOpen(): boolean;
   /** Ferme la fenêtre ouverte, s'il y en a une, et la résout à « annulé ». */
   cancelOpen(): void;
 }
 
-export function createConfirm(parts: ConfirmParts): Confirm {
+/** Délai d'armement (01/12/2026) : pendant ce temps après l'ouverture, un clic sur « Confirmer » est ignoré. */
+export const CONFIRM_ARM_MS = 300;
+
+/**
+ * `armMs` et `now` (facultatifs) : délai d'armement et horloge, injectables pour des tests déterministes. La fenêtre
+ * s'ouvre après une attente réseau, à un moment que l'utilisateur ne maîtrise pas : un clic parti pour autre chose ne
+ * doit pas la valider. « Annuler », Échap et `cancelOpen()` ne sont jamais retardés.
+ */
+export function createConfirm(parts: ConfirmParts, armMs = CONFIRM_ARM_MS, now: () => number = Date.now): Confirm {
   const { dialog, ok, cancel } = parts;
   /** Fin de la confirmation ouverte (null : aucune). */
   let current: ((v: boolean) => void) | null = null;
   return {
+    isOpen: () => current !== null,
     ask() {
-      // Une confirmation encore ouverte (cas improbable) est annulée : une seule à la fois.
-      current?.(false);
+      // Audit MetaMask (01/12/2026) : la confirmation ouverte gagne. La remplacer mettrait un autre ordre sous le
+      // curseur de l'utilisateur, boutons au même endroit : le clic destiné à la première validerait la seconde.
+      if (current) return Promise.resolve(false);
       dialog.showModal();
       cancel.focus();
+      const openedAt = now();
       return new Promise<boolean>(resolve => {
         const done = (v: boolean) => {
           ok.removeEventListener('click', yes);
@@ -51,7 +67,11 @@ export function createConfirm(parts: ConfirmParts): Confirm {
           if (dialog.open) dialog.close();
           resolve(v);
         };
-        const yes = () => done(true);
+        // Clic sur « Confirmer » avant la fin du délai d'armement : ignoré, la fenêtre reste ouverte (01/12/2026).
+        const yes = () => {
+          if (now() - openedAt < armMs) return;
+          done(true);
+        };
         const no = () => done(false);
         // close() n'émet « close » qu'un instant plus tard : si une autre confirmation s'est ouverte entre-temps,
         // l'événement de la précédente arrive sur une fenêtre ouverte et ne doit pas la refermer.
