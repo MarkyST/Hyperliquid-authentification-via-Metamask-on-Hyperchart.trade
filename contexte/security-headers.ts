@@ -18,6 +18,7 @@ export const CONNECT = [
   'wss://stream.bybit.com',
   'https://www.okx.com',
   'wss://ws.okx.com',
+  'wss://ws.okx.com:8443',
   'https://api.bitget.com',
   'wss://ws.bitget.com',
   'https://api.gateio.ws',
@@ -45,8 +46,8 @@ export const IMG = ['https://app.hyperliquid.xyz'];
  * déverrouillé, ou faire sortir la clé dans des champs envoyés à Hyperliquid (cloid…), d'où l'importance de
  * Trusted Types. Les styles inline restent permis (positionnement calculé du graphique et des menus).
  * `header` : version envoyée en en-tête HTTP, avec les directives qu'une balise meta ne peut pas porter.
- * `extra` : adresses fixées au build, dont l'origine est ajoutée à connect-src quand elle est absolue : relais OKX
- * (`VITE_OKX_RELAY`) et serveur de données (`VITE_DATA_API`).
+ * `extra` : adresses fixées au build, dont l'origine est ajoutée à connect-src quand elle est absolue (serveur de
+ * données `VITE_DATA_API`, etc.).
  */
 /**
  * Réseau de test d'Hyperliquid (HTTP et WebSocket), ajouté à connect-src seulement dans un build de recette
@@ -63,9 +64,9 @@ export const TURNSTILE_ORIGIN = 'https://challenges.cloudflare.com';
 
 /**
  * Seules politiques Trusted Types que la page peut créer : `hyperchart` (src/safe-html.ts, même nom que
- * `TRUSTED_TYPES_POLICY`). Aucune bibliothèque n'en crée (lightweight-charts n'écrit du HTML que pour son logo
- * d'attribution, désactivé par `attributionLogo: false` ; viem, @nktkas/hyperliquid et qrcode-generator n'écrivent
- * rien dans la page). Pas de politique `default` : elle laisserait passer n'importe quelle chaîne écrite ailleurs.
+ * `TRUSTED_TYPES_POLICY`). Aucune bibliothèque n'en crée (le graphique est rendu en canvas natif ; viem,
+ * @nktkas/hyperliquid et qrcode-generator n'écrivent rien dans la page). Pas de politique `default` : elle laisserait
+ * passer n'importe quelle chaîne écrite ailleurs.
  */
 export const TRUSTED_TYPES_POLICIES = ['hyperchart'] as const;
 

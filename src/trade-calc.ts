@@ -9,7 +9,7 @@ import {
   type HlPosition,
   type HlState,
 } from './hyperliquid';
-import { marketBound } from './hl-wires';
+import { marketBound, wirePrice } from './hl-wires';
 import { buyingPower, planTicket, positionAfter, SIZE_NUDGE, usdcForRisk, type MergedPosition, type TicketPlan } from './ticket';
 import type { ScaleDist } from './scale-orders';
 import type { HlTwap } from './hl-types';
@@ -407,21 +407,34 @@ export function prepareEntry(i: EntryInput): Refusal | EntryOrder {
   const { coin, buy, at, ticket: t, state: s } = i;
   const m = s.mid;
   const limit = at !== undefined || t.type === 'limit';
-  const entry = entryPrice(t, m, at);
-  if (!entry)
+  const rawEntry = entryPrice(t, m, at);
+  if (!rawEntry || !(rawEntry > 0))
     return {
       problem: limit ? tx('tradeCalc.enterALimitPrice') : tx('tradeCalc.theHyperliquidPriceHas'),
     };
+  // CON-M-01 : arrondir limite / TP / SL dès prepareEntry selon la règle exacte d'Hyperliquid (`formatPrice`), afin
+  // que le prix affiché, `crossing`, `far`, `plan` et `wire.p` portent tous le même prix.
+  const entryWire = limit ? wirePrice(rawEntry, i.szDecimals) : null;
+  const entry = entryWire !== null ? Number(entryWire) : rawEntry;
+  if (!(entry > 0))
+    return {
+      problem: limit ? tx('tradeCalc.enterALimitPrice') : tx('tradeCalc.theHyperliquidPriceHas'),
+    };
+  const rawTp = tpOf(t);
+  const rawSl = slOf(t);
+  const tpWire = rawTp !== null && rawTp > 0 ? wirePrice(rawTp, i.szDecimals) : null;
+  const slWire = rawSl !== null && rawSl > 0 ? wirePrice(rawSl, i.szDecimals) : null;
+  const tp = tpWire !== null ? Number(tpWire) : null;
+  const sl = slWire !== null ? Number(slWire) : null;
+  const roundedTicket = tp === rawTp && sl === rawSl ? t : { ...t, tp, sl };
   // Ordre limite qui croise le marché (audit MetaMask, 30/11/2026) : taille tirée d'un montant en USDC, montant affiché
   // et plafond par ordre au prix de valorisation max(limite, mid) ; le prix limite envoyé ne change pas.
-  const pl = plan(t, s, buy, entry, i.szDecimals, limit);
+  const pl = plan(roundedTicket, s, buy, entry, i.szDecimals, limit);
   if (pl.problem) return { problem: pl.problem };
   const tooBig = overMaxOrder(pl.notional, i.maxOrderUsd ?? null);
   if (tooBig) return { problem: tooBig };
   const crossing = limit && limitCrosses(buy, entry, m);
   const total = maxUsd(t, s, buy);
-  const tp = tpOf(t);
-  const sl = slOf(t);
   const avail = availUsd(s, buy);
   const pos = s.position;
   const merged = !limit && !t.reduce && pos && (tp || sl) ? positionAfter(pos, buy, pl.size, entry) : null;
@@ -459,7 +472,7 @@ export function prepareEntry(i: EntryInput): Refusal | EntryOrder {
       ? [
           tx('tradeCalc.limitPrice'),
           tx('tradeCalc.priceHyperliquidPriceNow', {
-            price: f.price(entry),
+            price: wirePriceText(entryWire!),
             now: m ? tx('tradeCalc.priceCurrently', { price: f.price(m) }) : tx('tradeCalc.currentPriceUnknown'),
           }),
         ]
@@ -489,7 +502,7 @@ export function prepareEntry(i: EntryInput): Refusal | EntryOrder {
     rows.push([
       tx('tradeCalc.stopLoss'),
       ((text: string) => (account && result < 0 ? tx('tradeCalc.textPctOfThe', { text, pct: pctText(-result / account) }) : text))(
-        tx('tradeCalc.priceOnTheWhole', { price: f.price(sl), size: btc(mergedSize), result: signedUsd(result) }),
+        tx('tradeCalc.priceOnTheWhole', { price: wirePriceText(slWire!), size: btc(mergedSize), result: signedUsd(result) }),
       ),
     ]);
     if (oldSl) rows.push([tx('tradeCalc.replaces'), tx('tradeCalc.theCurrentStopAt', { price: f.price(oldSl.price) })]);
@@ -497,21 +510,21 @@ export function prepareEntry(i: EntryInput): Refusal | EntryOrder {
     rows.push([
       tx('tradeCalc.stopLoss'),
       ((text: string) => (pl.riskShare !== null ? tx('tradeCalc.textPctOfThe', { text, pct: pctText(pl.riskShare) }) : text))(
-        tx('tradeCalc.priceResult', { price: f.price(sl), result: signedUsd(-(pl.risk ?? 0)) }),
+        tx('tradeCalc.priceResult', { price: wirePriceText(slWire!), result: signedUsd(-(pl.risk ?? 0)) }),
       ),
     ]);
   if (tp && merged) {
     rows.push([
       tx('tradeCalc.takeProfit'),
-      tx('tradeCalc.priceReduceOnlyLimit', { price: f.price(tp), result: signedUsd(mergedResult(tp)) }),
+      tx('tradeCalc.priceReduceOnlyLimit', { price: wirePriceText(tpWire!), result: signedUsd(mergedResult(tp)) }),
     ]);
     if (oldTp) rows.push([tx('tradeCalc.moves'), tx('tradeCalc.theCurrentLimitTp', { price: f.price(oldTp.price) })]);
   } else if (tp)
     rows.push([
       tx('tradeCalc.takeProfit'),
       pl.rr !== null
-        ? tx('tradeCalc.priceReduceOnlyLimit3', { price: f.price(tp), reward: signedUsd(pl.reward ?? 0), rr: rrText(pl.rr) })
-        : tx('tradeCalc.priceReduceOnlyLimit2', { price: f.price(tp), reward: signedUsd(pl.reward ?? 0) }),
+        ? tx('tradeCalc.priceReduceOnlyLimit3', { price: wirePriceText(tpWire!), reward: signedUsd(pl.reward ?? 0), rr: rrText(pl.rr) })
+        : tx('tradeCalc.priceReduceOnlyLimit2', { price: wirePriceText(tpWire!), reward: signedUsd(pl.reward ?? 0) }),
     ]);
   const warn = [
     crossing ? (buy ? tx('tradeCalc.warningThisPriceIs') : tx('tradeCalc.warningThisPriceIs2')) : '',
@@ -527,7 +540,7 @@ export function prepareEntry(i: EntryInput): Refusal | EntryOrder {
     .join(' ');
   return {
     title: limit
-      ? tx(buy ? 'tradeCalc.limitBuyCoinAt' : 'tradeCalc.limitSellCoinAt', { coin, price: f.price(entry) })
+      ? tx(buy ? 'tradeCalc.limitBuyCoinAt' : 'tradeCalc.limitSellCoinAt', { coin, price: wirePriceText(entryWire!) })
       : tx(buy ? 'tradeCalc.buyCoinAtMarket' : 'tradeCalc.sellCoinAtMarket', { coin }),
     rows,
     warn,
@@ -546,7 +559,7 @@ export function prepareEntry(i: EntryInput): Refusal | EntryOrder {
     tp,
     sl,
     merged,
-    far: limit && m ? farPriceConfirmation(coin, buy, entry, m) : null,
+    far: limit && m ? farPriceConfirmation(coin, buy, entry, m, wirePriceText(entryWire!)) : null,
     crossing,
     reduce: t.reduce,
     leverage: { leverage: t.leverage, cross: t.cross },
@@ -579,7 +592,13 @@ export const gapText = (gap: number): string =>
  * l'écart est raisonnable. Elle s'affiche après la confirmation ordinaire et dit l'écart en clair : un achat très
  * au-dessus du marché (ou une vente très au-dessous) s'exécuterait tout de suite, au pire prix accepté.
  */
-export function farPriceConfirmation(coin: string, buy: boolean, price: number, mid: number | null): Confirmation | null {
+export function farPriceConfirmation(
+  coin: string,
+  buy: boolean,
+  price: number,
+  mid: number | null,
+  priceText?: string,
+): Confirmation | null {
   const gap = priceGap(price, mid);
   // Marge de 1e-9 : 110 000 / 100 000 − 1 vaut 0,1000…09 en virgule flottante, et 10 % tout rond reste permis.
   if (gap === null || Math.abs(gap) <= FAR_LIMIT + 1e-9) return null;
@@ -588,7 +607,7 @@ export function farPriceConfirmation(coin: string, buy: boolean, price: number, 
     title: tx('tradeCalc.coinPriceVeryFar', { coin, gap: gapText(gap) }),
     rows: [
       assetRow(coin),
-      [tx('tradeCalc.limitPrice'), f.price(price)],
+      [tx('tradeCalc.limitPrice'), priceText ?? f.price(price)],
       [tx('tradeCalc.currentPrice'), f.price(mid!)],
       [tx('tradeCalc.gap'), tx(gap > 0 ? 'tradeCalc.gapAboveTheCurrent' : 'tradeCalc.gapBelowTheCurrent', { gap: gapText(gap) })],
     ],
@@ -637,20 +656,35 @@ const leverageRow = (t: Pick<Ticket, 'leverage' | 'cross'>, p: Pick<HlPosition, 
 
 // ───────────── Fermeture, déplacement ─────────────
 
+export interface CloseOrder extends Confirmation {
+  /** Taille exacte tronquée au pas `szDecimals` du contrat (celle qui sera signée). */
+  size: number;
+  /** Prix Hyperliquid vu à la confirmation (vérifié avant envoi, H-02 / CON-M-02). */
+  expectedMid: number;
+  /** Position signée vue à la confirmation (vérifiée avant envoi pour les fermetures partielles). */
+  expectedPosition: number;
+}
+
 /**
- * Fermeture d'une part (0 à 1) de la position au marché. La part est bornée comme dans `Hyperliquid.close`, pour
- * que la confirmation annonce ce qui sera réellement envoyé ; une part nulle ou illisible est refusée (Hyperliquid
- * refuserait un ordre de taille 0).
+ * Fermeture d'une part (0 à 1) de la position au marché. La part est bornée et tronquée au pas `szDecimals` du
+ * contrat (CON-M-02), pour que la confirmation annonce exactement ce qui sera signé ; une part nulle, illisible,
+ * tronquée à 0, ou une fermeture partielle sous le minimum d'Hyperliquid (`MIN_NOTIONAL`) est refusée.
  */
 export function closeConfirmation(
   coin: string,
   p: Pick<HlPosition, 'size' | 'pnl'>,
   mid: number,
   fraction: number,
-): Refusal | Confirmation {
+  szDecimals = 5,
+): Refusal | CloseOrder {
   const share = Math.min(1, Math.max(0, fraction));
-  const size = Math.abs(p.size) * share;
+  if (!(share > 0) || !Number.isFinite(share)) return { problem: tx('tradeCalc.invalidShareToClose') };
+  const k = 10 ** szDecimals;
+  const raw = Math.abs(p.size) * share;
+  const size = Math.floor(raw * k * (1 + SIZE_NUDGE)) / k;
   if (!(size > 0)) return { problem: tx('tradeCalc.invalidShareToClose') };
+  if (share < 1 && size * mid < MIN_NOTIONAL) return { problem: tx('ticket.hyperliquidRejectsOrdersUnder', { min: String(MIN_NOTIONAL) }) };
+  const qtyText = `${size.toLocaleString(intlLocale(), { maximumFractionDigits: szDecimals })} ${coin}`;
   return {
     title:
       share >= 1 ? tx('tradeCalc.closeTheCoinPosition', { coin }) : tx('tradeCalc.closePctOfThe', { pct: Math.round(share * 100), coin }),
@@ -663,12 +697,16 @@ export function closeConfirmation(
           amount: usd(Math.abs(p.size) * mid),
         }),
       ],
-      [tx('tradeCalc.closes'), tx('tradeCalc.amountAtMarketTolerance', { amount: usd(size * mid), pct: MARKET_SLIPPAGE * 100 })],
+      [tx('tradeCalc.closes'), tx('tradeCalc.amountSize', { amount: usd(size * mid), size: qtyText })],
+      ...marketBoundRows(mid, p.size < 0, szDecimals),
       [tx('tradeCalc.unrealizedPnl'), tx('tradeCalc.pnlOnTheWhole', { pnl: signedUsd(p.pnl) })],
     ],
-    warn: tx('tradeCalc.realOrderOnHyperliquid2'),
+    warn: `${MARKET_RECHECK} ${tx('tradeCalc.realOrderOnHyperliquid2')}`,
     tone: 'flat',
     ok: tx('tradeCalc.confirmTheClose'),
+    size,
+    expectedMid: mid,
+    expectedPosition: p.size,
   };
 }
 

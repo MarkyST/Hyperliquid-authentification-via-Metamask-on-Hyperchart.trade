@@ -25,7 +25,8 @@ import { connectButton, RISK_ACK_KEY, riskNotice } from './metamask-help';
 import { renderPositions } from './ui/positions-panel';
 import { SHARE_ICON } from './ui/icons';
 import { createConfirm, exitResult, TradeGate, tpShare, tradeLines } from './trade-switch';
-import { revokeBeforeLogout, setBeforeLogout } from './trade-logout';
+import { onTradingLogout, revokeBeforeLogout, setBeforeLogout } from './trade-logout';
+import { onSync, syncInfo } from './sync';
 import { coinQty as btc, priceStep, roundStep, shortAddr, signedUsdc as signedUsd, usdc as usd } from './format';
 import * as desk from './scale-orders';
 import * as oc from './one-click';
@@ -156,6 +157,17 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
     }, 100);
   };
   const accounts = HL_SLOT_KEYS.map(key => new Hyperliquid(schedule, netKey(key)));
+  // AUD-F-04 : neutraliser les agents en mémoire dès qu'une déconnexion ou expiration de session (401) survient.
+  const dropAllAgents = () => {
+    for (const hl of accounts) hl.dropAgent();
+  };
+  onTradingLogout(dropAllAgents);
+  let lastSyncEmail = syncInfo().email;
+  onSync(() => {
+    const nextEmail = syncInfo().email;
+    if (lastSyncEmail !== null && nextEmail !== lastSyncEmail) dropAllAgents();
+    lastSyncEmail = nextEmail;
+  });
   // Un long ou un short exécuté sur une position ouverte : TP et SL suivent sa nouvelle taille, et c'est dit.
   for (const hl of accounts) hl.onProtectSync = (text, ok) => toast(ok ? tx('tradeUi.tpSlAdjusted') : tx('tradeUi.tpSlToCheck'), text);
   let active = 0;
@@ -426,11 +438,18 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
     const p = hl.state.position;
     const m = hl.state.mid;
     if (!p || !m) return;
-    const c = calc.closeConfirmation(coin, p, m, fraction);
+    const c = calc.closeConfirmation(coin, p, m, fraction, hl.szDecimals);
     if (calc.refused(c)) return toast(tx('tradeUi.orderNotPossible'), c.problem);
     const ok = quick || (await confirm(hl, c));
     if (ok && quick) toast(`${prefix(hl)}Fermeture`, 'Demande prise en compte — envoi en attente.');
-    if (ok && stillOn(hl, coin)) await run(hl, tx('tradeUi.closing'), () => hl.close(coin, fraction));
+    if (ok && stillOn(hl, coin))
+      await run(hl, tx('tradeUi.closing'), () =>
+        hl.close(coin, fraction, {
+          expectedMid: c.expectedMid,
+          expectedPosition: c.expectedPosition,
+          exactSize: c.size,
+        }),
+      );
   }
 
   /**
@@ -561,13 +580,14 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
   /** Lignes de prévisualisation de l'échelle (MAJ-0021) : pointillés, non glissables, liées à aucun ordre. */
   function scaleLines(): TradeLine[] {
     const hl = cur();
-    if (deskMode !== 'scale' || !hl.state.trading) return [];
+    const coin = hlTradingCoin();
+    if (deskMode !== 'scale' || !hl.state.trading || !coin) return [];
     const r = desk.scaleSlices(scaleInput(hl));
     if ('problem' in r) return [];
     const color = css(ticket.side === 'buy' ? '--up' : '--down');
     return r.slices.map((x, k) => ({
       id: `scale:${k}`,
-      coin: asset.coin,
+      coin,
       price: x.price,
       color,
       title: `Scale ${k + 1}/${r.slices.length} · ${usd(x.usdc)}`,
@@ -804,7 +824,7 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
     const twapsHtml = twaps.length
       ? html`<ul class="hl-twaps">${twaps.map(
           t =>
-            html`<li data-side="${t.buy ? 'up' : 'down'}"><strong>TWAP ${t.buy ? 'achat' : 'vente'} ${t.coin}</strong><span>${t.executed} / ${t.size} ${t.coin} · fin ${new Date(t.endsAt).toLocaleTimeString(intlLocale(), { hour: '2-digit', minute: '2-digit' })}</span>${s.trading && t.coin === asset.coin ? html`<button type="button" data-twap-cancel="${t.id}" data-coin="${t.coin}" aria-label="${tx('tradeUi.cancelTwap')}">×</button>` : html`<small>${tx('tradeUi.showCoinToCancel', { coin: t.coin })}</small>`}</li>`,
+            html`<li data-side="${t.buy ? 'up' : 'down'}"><strong>TWAP ${t.buy ? 'achat' : 'vente'} ${t.coin}</strong><span>${t.executed} / ${t.size} ${t.coin} · fin ${new Date(t.endsAt).toLocaleTimeString(intlLocale(), { hour: '2-digit', minute: '2-digit' })}</span>${s.trading && hlCoin && t.coin === hlCoin ? html`<button type="button" data-twap-cancel="${t.id}" data-coin="${t.coin}" aria-label="${tx('tradeUi.cancelTwap')}">×</button>` : html`<small>${tx('tradeUi.showCoinToCancel', { coin: t.coin })}</small>`}</li>`,
         )}</ul>`
       : '';
     const fillsHtml = s.fills.length
@@ -1347,13 +1367,17 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
   window.addEventListener(
     'keydown',
     e => {
-      const blocked = !!document.querySelector(OPEN_OVERLAY) || document.body.dataset.view === 'account';
+      const blocked =
+        !!document.querySelector(OPEN_OVERLAY) ||
+        document.body.dataset.view === 'account' ||
+        document.documentElement.dataset.replay === 'true';
       const k = oc.shortcutOf(e, { enabled: oneClick, blocked, active: document.activeElement });
       if (!k) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       const hl = cur();
-      const coin = asset.coin;
+      const coin = hlTradingCoin();
+      if (!coin) return;
       if (!hl.state.trading) return toast(tx('tradeUi.shortcut'), tx('tradeUi.shortcutDisabled'));
       if (k === 'buy' || k === 'sell') void openEntry(hl, coin, k === 'buy', undefined, true, true);
       else if (k === 'flatten') {

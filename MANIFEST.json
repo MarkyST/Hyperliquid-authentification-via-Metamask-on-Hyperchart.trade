@@ -1,6 +1,6 @@
 {
-  "genereLe": "2026-12-02T10:13:04.888Z",
-  "commitSource": "5b6275db0ce8e86bac58c02563076647b46b980c",
+  "genereLe": "2026-12-02T19:55:30.249Z",
+  "commitSource": "83f759b9a00b31863a189b04a3f28609f68b586a",
   "note": "Chaque fichier est la copie du commit commitSource (modifieDepuisCommit = false), sauf avertissement ci-dessus.",
   "fichiers": [
     {
@@ -8,7 +8,7 @@
       "source": "app/src/hyperliquid.ts",
       "nature": "copie conforme",
       "role": "Compte Hyperliquid : connexion MetaMask, agent de trading, signatures, ordres",
-      "sha256": "661a3ae9bcb49b4df12656b4fdf371c00a8d2ddff34327a39208477b7e33c7d7",
+      "sha256": "5b2bbc2eb4e8cd9716a185d1e3e2b74922fa0722c9c9987f8158ff8f44f986d1",
       "modifieDepuisCommit": false
     },
     {
@@ -32,7 +32,7 @@
       "source": "app/src/hl-wires.ts",
       "nature": "copie conforme",
       "role": "Construction des ordres envoyés (fils d’ordre, arrondis, identifiants clients)",
-      "sha256": "e3e5fe31b381374bcd3d90868bbb976e75810fad266447e466db46b01b197308",
+      "sha256": "258cbc511f91789068679496fd1dba22e27ce6926263c70d7179fd5ae07a9254",
       "modifieDepuisCommit": false
     },
     {
@@ -64,7 +64,7 @@
       "source": "app/src/hl-types.ts",
       "nature": "copie conforme",
       "role": "Types du compte (positions, ordres, état publié, contrats)",
-      "sha256": "a41b64b5c158ae4ed2d85525075e34bdee00a14a16d0a721cd676c8654da1d7d",
+      "sha256": "0fc75a4ff864dc7c0e1dedf54b530382518e88db1b681e8c92f4757427e3e1a0",
       "modifieDepuisCommit": false
     },
     {
@@ -152,7 +152,7 @@
       "source": "app/src/i18n/en.ts",
       "nature": "copie conforme",
       "role": "Traductions anglaises",
-      "sha256": "c3dbee731750a0bca60ce8525eeab65eef903b965d2f21c95e650b7ea2a51815",
+      "sha256": "570b8f406bea41f0a1c4aafa8e6a50a3f389a6a51ae7f7735ceb764ca5c19c94",
       "modifieDepuisCommit": false
     },
     {
@@ -160,7 +160,7 @@
       "source": "app/src/i18n/fr.ts",
       "nature": "copie conforme",
       "role": "Traductions françaises",
-      "sha256": "8fa0d128b16add9ef0f3889612fa18e4208fc51c8e8a5191370319df3345c355",
+      "sha256": "ba5cc7fef49f433a02f11cbfdfe5658230b41598450ac03869adaa74d5e910a5",
       "modifieDepuisCommit": false
     },
     {
@@ -168,7 +168,7 @@
       "source": "app/src/trade-calc.ts",
       "nature": "copie conforme",
       "role": "Calculs du ticket et texte des confirmations d’ordres (actif, sens, taille, prix, avertissements)",
-      "sha256": "5526bec3e0cdbc4504659cc013eb643bcc295ee45e3416dd8c52457a0b878bf8",
+      "sha256": "38125e715a7741ca27b98b25dc0eb2b9df53055e9569d3c67460c511a1d4697b",
       "modifieDepuisCommit": false
     },
     {
@@ -184,7 +184,7 @@
       "source": "app/src/trade-logout.ts",
       "nature": "copie conforme",
       "role": "Déconnexion volontaire : révocation de l’agent encore autorisé proposée, compte par compte, avant d’effacer sa clé",
-      "sha256": "28f4c09a965dca149363fbb134f5daa7fef0184ff11bd8101d9d024c6df70ab8",
+      "sha256": "36eb006f7deec2e8386a3eddd40267045b4765e9100f95e490203922dbf36b9d",
       "modifieDepuisCommit": false
     },
     {
@@ -208,7 +208,7 @@
       "source": "app/src/trade-calc.test.ts",
       "nature": "copie conforme",
       "role": "Tests des calculs du ticket et des confirmations",
-      "sha256": "1cc63f19ed8320e52cd690a27b5c9e5abf8415ef6a06d38221cb711f21dd2eab",
+      "sha256": "fb60d4be9590ae4f3dbb0521b5246e6a3f9e1debcf6577d7d5e7c74ed081db60",
       "modifieDepuisCommit": false
     },
     {
@@ -216,7 +216,7 @@
       "source": "app/src/trade-confirm-asset.test.ts",
       "nature": "copie conforme",
       "role": "Tests : l’actif nommé dans chaque confirmation est celui de l’ordre envoyé",
-      "sha256": "62471803d60970471859031d19f5b1b7c00cbd294fc4b99a103daac4be16caf2",
+      "sha256": "204b6e073978a023cc2f84af14d27236b62ae6128fb3eec7c894da4dcc503d52",
       "modifieDepuisCommit": false
     },
     {
@@ -304,7 +304,7 @@
       "source": "app/src/trade-ui.ts",
       "nature": "copie conforme",
       "role": "Interface de trading : boutons qui déclenchent connexion, signatures, révocation (lecture seule, non compilé)",
-      "sha256": "9023b417b1a79ca5f73ac426a8fb4e7c535712d188caef72337791737ca15c64",
+      "sha256": "065ff7eb307e6acf103ae70b8851839536c3098500febdbde3eb0d02b293f8a5",
       "modifieDepuisCommit": false
     },
     {
@@ -352,7 +352,7 @@
       "source": "app/security-headers.ts",
       "nature": "copie conforme",
       "role": "CSP et en-têtes de sécurité de l’application en ligne (lecture seule, non compilé)",
-      "sha256": "068cf00e60f6a4680e5307335cbc93c80f3d9ee0de7cd0f7404500d1da04fd50",
+      "sha256": "8c6f41c737787cf1f1e1d14ac63a7aa7eefad008c59f797b444d17dddb13afdb",
       "modifieDepuisCommit": false
     },
     {
@@ -367,7 +367,7 @@
       "source": "app/src/core.test.ts",
       "nature": "EXTRAIT",
       "role": "Tests de la signature MetaMask, de la révocation et des comptes autorisés",
-      "sha256": "58f82be5d29fe6fbc75fdca253b9384869f7ea3e59dc1c60908a16a84daed2a0"
+      "sha256": "cadab2507b3e9326b8a1263a5661045fc0dbb6bf97b953fc085af6ff91bd5356"
     },
     {
       "fichier": "src/chart.ts",

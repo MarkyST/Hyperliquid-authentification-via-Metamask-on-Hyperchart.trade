@@ -208,3 +208,10 @@ export interface EntryOptions {
    */
   expectedPosition?: number | null;
 }
+
+/** Options d'une fermeture de position (`Hyperliquid.close`, CON-M-02). */
+export interface CloseOptions {
+  expectedMid?: number | null;
+  expectedPosition?: number | null;
+  exactSize?: number | null;
+}

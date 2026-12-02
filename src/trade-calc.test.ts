@@ -335,18 +335,25 @@ describe('trade-calc reproduit la logique d’origine', () => {
     }
   });
 
-  it('fermeture partielle : mêmes titre et lignes pour les boutons 25 %, 50 %, 100 %', () => {
+  it('fermeture partielle : titre, taille tronquée, borne marché et valeurs figées pour 25 %, 50 %, 100 %', () => {
     for (const p of [
       { size: 0.02, pnl: -12.5 },
       { size: -0.5, pnl: 40 },
     ])
       for (const fr of [0.25, 0.5, 1]) {
-        const c = calc.closeConfirmation(asset.coin, p, 100_000, fr);
+        const c = calc.closeConfirmation(asset.coin, p, 100_000, fr, 5);
         const r = ref.close(p, 100_000, fr);
         if (calc.refused(c)) throw new Error(c.problem);
-        // Seul ajout depuis l'origine : l'actif, dans le titre et en première ligne (SEC-24).
         expect(c.title).toBe(`${r.title} ${asset.coin}`);
-        expect(c.rows).toEqual([['Actif', asset.coin], ...r.rows]);
+        expect(c.rows[0]).toEqual(['Actif', asset.coin]);
+        expect(c.rows[1]).toEqual(r.rows[0]);
+        expect(c.rows[2][0]).toBe('Ferme');
+        expect(c.rows[3]).toEqual(['Tolérance', '1 %']);
+        expect(c.rows[4][0]).toBe(p.size < 0 ? 'Prix maximum d’achat estimé' : 'Prix minimum de vente estimé');
+        expect(c.rows[5]).toEqual(r.rows[2]);
+        expect(c.size).toBeCloseTo(Math.abs(p.size) * fr, 5);
+        expect(c.expectedMid).toBe(100_000);
+        expect(c.expectedPosition).toBe(p.size);
       }
   });
 
@@ -665,7 +672,7 @@ describe('Cas limites de la confirmation d’entrée', () => {
 
   it('limite au-dessus du prix pour un achat : alerte d’exécution immédiate', () => {
     const e = prepared({ at: 101_000 });
-    expect(e.title).toBe(`Achat limite ${asset.coin} à ${f.price(101_000)}`);
+    expect(e.title).toBe(`Achat limite ${asset.coin} à ${calc.wirePriceText('101000')}`);
     expect(e.warn).toMatch(/^Attention : ce prix est au-dessus du prix actuel/);
     expect(prepared({ at: 99_000 }).warn).not.toContain('au-dessus du prix actuel');
   });
@@ -695,7 +702,7 @@ describe('Cas limites de la confirmation d’entrée', () => {
     const rows = Object.fromEntries(e.rows);
     expect(rows['Position après l’ordre']).toBe(`Long ${btc(0.02)}, entrée moyenne ≈ ${f.price(95_000)}`);
     // Stop au prix moyen : résultat nul sur toute la position (et non le risque du seul ordre ajouté).
-    expect(rows['Stop loss']).toBe(`${f.price(95_000)} sur TOUTE la position (${btc(0.02)}) : +0 USDC`);
+    expect(rows['Stop loss']).toBe(`${calc.wirePriceText('95000')} sur TOUTE la position (${btc(0.02)}) : +0 USDC`);
     expect(rows['Remplace']).toBe(`le stop actuel à ${f.price(85_000)}`);
     expect(rows['Take profit']).toContain(`sur toute la position hors TP partiels : ${signedUsd(500)}`);
     expect(rows['Déplace']).toBe(`le TP limite actuel à ${f.price(115_000)}`);
@@ -717,7 +724,7 @@ describe('Cas limites de la confirmation d’entrée', () => {
     expect(e.merged?.size).toBeCloseTo(-0.01, 12);
     expect(e.merged?.entry).toBe(100_000);
     expect(Object.fromEntries(e.rows)['Stop loss']).toBe(
-      `${f.price(110_000)} sur TOUTE la position (${btc(0.01)}) : ${signedUsd(-100)} (5 % du compte)`,
+      `${calc.wirePriceText('110000')} sur TOUTE la position (${btc(0.01)}) : ${signedUsd(-100)} (5 % du compte)`,
     );
     // Sans TP / SL, en limite, ou « réduire seulement » : pas de fusion.
     expect(prepared({ ...sell(1000), ticket: ticket({ side: 'sell', usdc: 1000 }) }).merged).toBeNull();
@@ -754,11 +761,14 @@ describe('Cas limites de la fermeture partielle et du glisser-déposer', () => {
       expect(calc.closeConfirmation(asset.coin, p, 100_000, fr)).toEqual({ problem: 'Part à fermer invalide.' });
   });
   it('100 % et plus : toute la position, comme `Hyperliquid.close` l’envoie', () => {
-    const all = calc.closeConfirmation(asset.coin, p, 100_000, 1);
-    expect(calc.closeConfirmation(asset.coin, p, 100_000, 1.5)).toEqual(all);
+    const all = calc.closeConfirmation(asset.coin, p, 100_000, 1, 5);
+    expect(calc.closeConfirmation(asset.coin, p, 100_000, 1.5, 5)).toEqual(all);
     if (calc.refused(all)) throw new Error(all.problem);
     expect(all.title).toBe(`Fermer la position ${asset.coin}`);
-    expect(all.rows[2][1]).toBe(`${usd(2000)} au marché (tolérance 1 %)`);
+    expect(all.rows[2][1]).toBe(`${usd(2000)} (0,02 ${asset.coin})`);
+    expect(all.size).toBe(0.02);
+    expect(all.expectedMid).toBe(100_000);
+    expect(all.expectedPosition).toBe(0.02);
   });
   it('ordre lâché à zéro ou sous zéro : refusé', () => {
     const no = { problem: 'Prix invalide : lâche l’ordre sur un prix positif.' };

@@ -1,6 +1,6 @@
 /**
  * EXTRAIT de app/src/core.test.ts : les blocs consacrés à MetaMask, recopiés tels quels
- * (lignes 909–998, lignes 1035–1047). Seules les importations sont réécrites.
+ * (lignes 933–1022, lignes 1059–1071). Seules les importations sont réécrites.
  */
 import { describe, expect, it } from 'vitest';
 import { ExchangeClient } from '@nktkas/hyperliquid';

@@ -56,7 +56,7 @@ import {
 import { parseOrders, parseOtherOrders, protectionResizes } from './hl-orders';
 import { HL_TESTNET } from './hl-network';
 import { activeTwaps, describeScale, SCALE_MAX, SCALE_MIN, twapMinutesProblem, TwapUnknownError, type TwapRecord } from './scale-orders';
-import type { Asset, EntryLeverage, EntryOptions, HlOrder, HlPosition, HlState, RawOrder } from './hl-types';
+import type { Asset, CloseOptions, EntryLeverage, EntryOptions, HlOrder, HlPosition, HlState, RawOrder } from './hl-types';
 import {
   bracketWires,
   entryCloid,
@@ -105,6 +105,7 @@ export { ACTION_SKEW_MS, ACTION_TTL_MS } from './hl-intents';
 export { metamaskSigner, permittedIn, walletVerdict } from './hl-metamask';
 export { filledPart, parseOrders, parseOtherOrders, protectionResizes } from './hl-orders';
 export type {
+  CloseOptions,
   EntryLeverage,
   EntryOptions,
   HlAnyPosition,
@@ -132,6 +133,7 @@ export {
   tpSplit,
   triggerRef,
   triggerWire,
+  wirePrice,
 } from './hl-wires';
 import { intlLocale, t } from './i18n';
 // Motifs qui reconnaissent des textes rendus par hl-errors.ts (fr) : jamais affichés.
@@ -221,6 +223,8 @@ export class Hyperliquid {
    * (`store`), ne trade plus (`ready`) et demande de recharger la page. Pas de resynchronisation à chaud.
    */
   private stale = false;
+  /** Vrai si la connexion de cet emplacement a été lue ou écrite dans `localStorage` (AUD-F-04). */
+  private storedInLs = false;
   /** Audit S-02 et MAJ-0030 : fournisseur dont les événements comptent (écouteurs posés une fois par objet). */
   private walletSource: object | null = null;
   /** Audit S-02 : MetaMask n'expose plus le compte suivi (autre compte choisi) : ordres et signatures gelés. */
@@ -342,7 +346,9 @@ export class Hyperliquid {
     private readonly storeKey = HL_SLOT_KEYS[0],
   ) {
     try {
-      this.saved = JSON.parse(localStorage.getItem(storeKey) ?? '{}') as Saved;
+      const raw = localStorage.getItem(storeKey);
+      this.saved = JSON.parse(raw ?? '{}') as Saved;
+      if (raw !== null && this.saved.address) this.storedInLs = true;
     } catch {
       this.saved = {};
     }
@@ -399,6 +405,24 @@ export class Hyperliquid {
   /** Vrai si un autre onglet a changé la connexion de cet emplacement : recharger la page pour reprendre. */
   get isStale(): boolean {
     return this.stale;
+  }
+
+  /**
+   * Neutralise immédiatement l'agent en mémoire (session expirée 401 / déconnexion, AUD-F-04) :
+   * efface `this.exchange` et la clé en mémoire sans réécrire `localStorage`, afin qu'aucun ordre ne puisse plus
+   * être signé dans cet onglet.
+   */
+  dropAgent(): void {
+    this.saved = { address: this.saved.address };
+    this.sealed = null;
+    this.keptBox = null;
+    this.verifiedAgent = null;
+    this.exchange = null;
+    this.storedInLs = false;
+    this.state.trading = false;
+    this.state.agentUntil = null;
+    this.state.orphanAgent = null;
+    this.emit();
   }
 
   // ───────────── Événements de MetaMask (audit S-02, 23/11/2026) ─────────────
@@ -686,8 +710,13 @@ export class Hyperliquid {
     else if (!agentKey && this.keptBox) out.agentSealed = this.keptBox;
     // Jamais `agentKey` en clair (23/11/2026).
     try {
-      if (address) localStorage.setItem(this.storeKey, JSON.stringify(out));
-      else localStorage.removeItem(this.storeKey);
+      if (address) {
+        localStorage.setItem(this.storeKey, JSON.stringify(out));
+        this.storedInLs = true;
+      } else {
+        localStorage.removeItem(this.storeKey);
+        this.storedInLs = false;
+      }
     } catch {
       /* stockage indisponible : la connexion durera le temps de la session */
     }
@@ -1639,8 +1668,25 @@ export class Hyperliquid {
 
   /** `auto` : recalage automatique des protections (jamais gelé par S-02 : il protège la position du compte suivi). */
   private ready(coin: string, auto = false): { ex: ExchangeClient; asset: Asset } {
+    // CON-B-01 : défense en profondeur — aucun ordre réel ne part en mode Replay / Backtest.
+    if (typeof document !== 'undefined' && document.documentElement?.dataset.replay === 'true')
+      throw new Error(t('hyperliquid.replayModeBlocked'));
     // Onglet périmé (01/12/2026) : un autre onglet a changé la connexion ; rien ne part d'ici.
     if (this.stale) throw new Error(t('hyperliquid.staleTab'));
+    // AUD-F-04 : si le stockage de cet emplacement a été effacé dans cet onglet (ex. `forgetTrading()` sur 401),
+    // neutraliser immédiatement l'agent en mémoire avant tout envoi.
+    if (this.storedInLs) {
+      let gone = false;
+      try {
+        gone = localStorage.getItem(this.storeKey) === null;
+      } catch {
+        /* stockage indisponible */
+      }
+      if (gone) {
+        this.dropAgent();
+        throw new Error(t('hyperliquid.tradingNotEnabled'));
+      }
+    }
     if (this.exchange && this.agentExpired()) {
       this.setupAgent();
       this.emit();
@@ -2236,16 +2282,32 @@ export class Hyperliquid {
     });
   }
 
-  /** Ferme une part (0 à 1) de la position au marché. */
-  close(coin: string, fraction: number): Promise<string> {
+  /** Ferme une part (0 à 1) de la position au marché (CON-M-02 : garde prix/position + troncature `szDecimals`). */
+  close(coin: string, fraction: number, opts: CloseOptions = {}): Promise<string> {
     return this.act(false, async () => {
-      this.ready(coin);
+      const { ex, asset } = this.ready(coin);
       // La taille à fermer se lit sur la position : elle doit être celle du moment.
       await this.fresh();
       const pos = this.state.position;
       if (!pos) throw new Error(t('hyperliquid.noOpenPosition'));
-      const size = Math.abs(pos.size) * Math.min(1, Math.max(0, fraction));
-      return this.marketNow(coin, pos.size < 0, size, true);
+      if (!this.state.mid) throw new Error(t('hyperliquid.hyperliquidPriceUnknownFor'));
+      const share = Math.min(1, Math.max(0, fraction));
+      checkConfirmedPrice(opts.expectedMid, this.state.mid);
+      if (share < 1) checkConfirmedPosition(opts.expectedPosition, pos.size, asset.szDecimals);
+      const k = 10 ** asset.szDecimals;
+      const maxSz = Math.abs(pos.size);
+      const raw = share < 1 && opts.exactSize && opts.exactSize > 0 ? Math.min(opts.exactSize, maxSz) : maxSz * share;
+      const size = Math.floor(raw * k * (1 + 1e-9)) / k;
+      if (!(size > 0)) throw new Error(t('tradeCalc.invalidShareToClose'));
+      const st = await this.send(
+        ex,
+        {
+          orders: [{ ...marketWire(asset, pos.size < 0, size, this.state.mid, true), c: entryCloid() }],
+          grouping: 'na',
+        },
+        coin,
+      );
+      return describe(st[0]);
     });
   }
 

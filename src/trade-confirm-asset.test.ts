@@ -66,7 +66,7 @@ describe('SEC-24 · chaque confirmation d’ordre nomme l’actif', () => {
       expect(namesAsset(calc.prepareEntry({ ...base, buy: true }), coin).title).toBe(`Acheter ${coin} au marché`);
       expect(namesAsset(calc.prepareEntry({ ...base, buy: false }), coin).title).toBe(`Vendre ${coin} au marché`);
       expect(namesAsset(calc.prepareEntry({ ...base, buy: true, at: 99_000 }), coin).title).toBe(
-        `Achat limite ${coin} à ${f.price(99_000)}`,
+        `Achat limite ${coin} à ${calc.wirePriceText('99000')}`,
       );
       namesAsset(calc.prepareEntry({ ...base, buy: false, ticket: ticket({ type: 'limit', limitPx: 101_000 }) }), coin);
       // Confirmation renforcée d'un prix limite éloigné (23/11/2026) : elle nomme l'actif aussi.

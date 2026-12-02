@@ -53,3 +53,17 @@ export function setBeforeLogout(fn: (() => Promise<boolean>) | null): void {
 export function beforeLogout(): Promise<boolean> {
   return hook ? hook() : Promise.resolve(true);
 }
+
+/** Auditeurs prévenus lorsque la session expire (401) ou que le trading doit être neutralisé en mémoire (AUD-F-04). */
+const logoutListeners = new Set<() => void>();
+
+/** Enregistre un rappel déclenché pour neutraliser les agents Hyperliquid en mémoire. */
+export function onTradingLogout(fn: () => void): () => void {
+  logoutListeners.add(fn);
+  return () => logoutListeners.delete(fn);
+}
+
+/** Préviens les instances actives de neutraliser immédiatement leurs agents en mémoire. */
+export function notifyTradingLogout(): void {
+  for (const fn of logoutListeners) fn();
+}

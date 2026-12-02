@@ -92,6 +92,14 @@ export function tpSplit(
   return { full, partials, partialSize, fullSize: Math.max(0, Math.floor((pos - partialSize) * k + 1e-6) / k) };
 }
 
+/**
+ * Prix arrondi selon la règle exacte d'Hyperliquid (5 chiffres significatifs, `6 - szDecimals` décimales max),
+ * identique à `wire.p` signé et envoyé à l'API (CON-M-01).
+ */
+export function wirePrice(price: number, szDecimals: number): string {
+  return formatPrice(price, szDecimals);
+}
+
 /** Prix limite d'un ordre au marché : le milieu décalé de la tolérance, du côté défavorable. */
 function slippagePrice(mid: number, buy: boolean, slippage: number, szDecimals: number): string {
   return formatPrice(mid * (buy ? 1 + slippage : 1 - slippage), szDecimals);
