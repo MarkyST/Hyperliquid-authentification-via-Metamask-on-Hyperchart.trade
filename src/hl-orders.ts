@@ -1,5 +1,6 @@
 import { t } from './i18n';
 import { asset as shown } from './asset';
+import { hip3DexOfCoin } from './hip3-meta';
 import { CLOID_FULL, CLOID_PARTIAL, MIN_NOTIONAL, ownCloid, tpSplit } from './hl-wires';
 import type { HlOrder, HlOrderKind, HlOtherOrder, RawOrder } from './hl-types';
 
@@ -17,7 +18,12 @@ export function parseOrders(raw: RawOrder[], coin: string = shown.coin): HlOrder
  * qu'à l'affichage : aucune action de trading ne part d'eux.
  */
 export function parseOtherOrders(raw: RawOrder[], coin: string = shown.coin): HlOtherOrder[] {
-  return raw.filter(o => o.coin !== coin).map(o => ({ ...orderOf(o), coin: o.coin }));
+  return raw
+    .filter(o => o.coin !== coin)
+    .map(o => {
+      const dex = hip3DexOfCoin(o.coin);
+      return { ...orderOf(o), coin: o.coin, ...(dex ? { dex } : {}) };
+    });
 }
 
 /** Un ordre ouvert d'Hyperliquid, traduit (sens, nature, libellé, rôle d'un TP). */

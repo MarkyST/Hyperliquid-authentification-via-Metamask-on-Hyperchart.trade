@@ -147,6 +147,43 @@ export function hip3CanonicalId(dex: string, ticker: string): string {
 }
 
 /**
+ * Extrait le nom de DEX HIP-3 d'un symbole API Hyperliquid (`xyz:NVDA` → `'xyz'`, `flx:TSLA` → `'flx'`),
+ * ou `undefined` pour un contrat perpétuel standard (`BTC`, `kPEPE`).
+ */
+export function hip3DexOfCoin(coin: string): string | undefined {
+  const i = coin.indexOf(':');
+  if (i <= 0 || i === coin.length - 1) return undefined;
+  const dex = coin.slice(0, i).toLowerCase();
+  return DEX_RE.test(dex) ? dex : undefined;
+}
+
+/**
+ * Convertit un symbole API Hyperliquid (`xyz:NVDA` → `XYZ:NVDA`, `flx:TSLA` → `HL-FLX:TSLA`) en identifiant
+ * canonique du graphique ; laisse les actifs standards (`BTC`) inchangés.
+ */
+export function hip3CanonicalFromSymbol(coin: string): string {
+  const dex = hip3DexOfCoin(coin);
+  if (!dex) return coin;
+  const ticker = coin.slice(coin.indexOf(':') + 1).toUpperCase();
+  return hip3CanonicalId(dex, ticker);
+}
+
+/**
+ * Formule officielle Hyperliquid HIP-3 d'index d'actif : `100000 + perpDexIndex * 10000 + indexInMeta`.
+ * `perpDexIndex` est l'index (≥ 1) du DEX dans `perpDexs()` (index 0 = `null`, DEX principal).
+ */
+export function hip3AssetId(perpDexIndex: number, indexInMeta: number): number {
+  if (!Number.isInteger(perpDexIndex) || perpDexIndex < 1 || !Number.isInteger(indexInMeta) || indexInMeta < 0)
+    throw new RangeError(`Index HIP-3 invalide (dex=${perpDexIndex}, meta=${indexInMeta})`);
+  return 100_000 + perpDexIndex * 10_000 + indexInMeta;
+}
+
+/** Vrai si un contrat Hyperliquid impose la marge isolée (ex. `onlyIsolated: true`, `marginMode: 'noCross'` / `'strictIsolated'`). */
+export function isHip3OnlyIsolated(u: { onlyIsolated?: boolean; marginMode?: string }): boolean {
+  return u.onlyIsolated === true || u.marginMode === 'noCross' || u.marginMode === 'strictIsolated';
+}
+
+/**
  * Reconnaît un identifiant HIP-3 (`XYZ:TSLA`, `xyz:TSLA`, `HL-IO:NVDA`, `HL-VNTL:SPACEX`) ou retourne `null`.
  * Ne capture jamais les identifiants des plateformes unitaires classiques (`BINANCE:*`, `HYPERLIQUID-PERP:*`…).
  */

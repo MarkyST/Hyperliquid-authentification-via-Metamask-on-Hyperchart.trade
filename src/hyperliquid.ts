@@ -3,6 +3,7 @@ import { formatSize } from '@nktkas/hyperliquid/utils';
 import { getAddress, type EIP1193Provider } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { assetFallback, hlTradingCoin, asset as shown } from './asset';
+import { DEFAULT_HIP3_DEXS, hip3AssetId, hip3DexOfCoin, isHip3OnlyIsolated } from './hip3-meta';
 import { shortAddr } from './format';
 import { HL_SLOT_KEYS } from './storage-keys';
 import { asSealed, openSecret, sealSecret, vaultAvailable, type SealedSecret } from './agent-vault';
@@ -208,6 +209,7 @@ export class Hyperliquid {
     intents: [],
     trade: null,
     maxLeverage: 40,
+    onlyIsolated: false,
     error: null,
     keyNote: null,
     walletNote: null,
@@ -250,8 +252,18 @@ export class Hyperliquid {
    */
   private acctGen = 0;
   /** Liste des contrats d'Hyperliquid (`meta`), lue une fois : rang et décimales de chaque actif. */
-  private universe: { name: string; szDecimals: number; maxLeverage: number }[] | null = null;
-  /** Derniers états bruts du compte (tous actifs) : position et ordres se recalculent au changement d'actif. */
+  private universe: { name: string; szDecimals: number; maxLeverage: number; onlyIsolated?: boolean; marginMode?: string }[] | null = null;
+  /** Liste des DEX perpétuels HIP-3 (`perpDexs`), lue une fois pour le calcul de l'assetId (`100000 + dexIdx*10000 + i`). */
+  private perpDexs: ({ name: string } | null)[] | null = null;
+  /** Univers des contrats par DEX HIP-3 (`meta({ dex })`), mis en cache par nom de DEX. */
+  private dexUniverses = new Map<
+    string,
+    { name: string; szDecimals: number; maxLeverage: number; onlyIsolated?: boolean; marginMode?: string }[]
+  >();
+  /** Derniers états bruts du compte par DEX (`''` pour le DEX principal, `'xyz'` pour Trade.xyz…). */
+  private chByDex = new Map<string, Parameters<Hyperliquid['applyClearinghouse']>[0]>();
+  private ordersByDex = new Map<string, RawOrder[]>();
+  /** Derniers états bruts du compte (DEX principal) : conservés pour compatibilité. */
   private lastCh: Parameters<Hyperliquid['applyClearinghouse']>[0] | null = null;
   private lastOrders: RawOrder[] | null = null;
   /** Abonnements propres à l'actif (disponible pour trader, mark price) : refaits à chaque `setCoin`. */
@@ -872,6 +884,8 @@ export class Hyperliquid {
     this.memIntents = [];
     this.memOnlyIntents = false;
     this.exchange = null;
+    this.chByDex.clear();
+    this.ordersByDex.clear();
     this.lastCh = null;
     this.lastOrders = null;
     this.state = {
@@ -926,6 +940,8 @@ export class Hyperliquid {
     await this.stop();
     const gen = ++this.acctGen;
     // États bruts du compte précédent : `setCoin` ne doit jamais les réappliquer à celui-ci.
+    this.chByDex.clear();
+    this.ordersByDex.clear();
     this.lastCh = null;
     this.lastOrders = null;
     if (this.saved.address !== address) {
@@ -962,29 +978,45 @@ export class Hyperliquid {
     const live = () => gen === this.acctGen;
     try {
       await this.loadAsset();
-      const [ch, orders, fills] = await Promise.all([
-        this.info.clearinghouseState({ user: address as `0x${string}` }),
-        this.info.frontendOpenOrders({ user: address as `0x${string}` }),
-        this.info.userFills({ user: address as `0x${string}` }),
+      const user = address as `0x${string}`;
+      const activeDex = hip3DexOfCoin(this.coin);
+      const hip3Dexs = [...new Set([...DEFAULT_HIP3_DEXS, ...(activeDex ? [activeDex] : [])])];
+      const [ch, orders, fills, ...hip3Init] = await Promise.all([
+        this.info.clearinghouseState({ user }),
+        this.info.frontendOpenOrders({ user }),
+        this.info.userFills({ user }),
+        ...hip3Dexs.map(dex =>
+          Promise.all([this.info.clearinghouseState({ user, dex }), this.info.frontendOpenOrders({ user, dex })]).then(
+            ([dCh, dOrd]) => ({ dex, dCh, dOrd }),
+            err => {
+              if (dex === activeDex) throw err;
+              return null;
+            },
+          ),
+        ),
       ]);
       if (!live()) return;
-      this.applyClearinghouse(ch);
-      this.applyOrders(orders);
+      this.applyClearinghouse(ch, '');
+      this.applyOrders(orders, '');
+      for (const item of hip3Init) {
+        if (!item) continue;
+        this.applyClearinghouse(item.dCh, item.dex);
+        this.applyOrders(item.dOrd, item.dex);
+      }
       this.applyFills(fills, true);
       this.emit();
       this.ws = new WebSocketTransport({ isTestnet: HL_TESTNET });
       const sub = new SubscriptionClient({ transport: this.ws });
-      const user = address as `0x${string}`;
       const subs = await Promise.all([
         sub.clearinghouseState({ user }, e => {
           if (!live()) return;
-          this.applyClearinghouse(e.clearinghouseState);
+          this.applyClearinghouse(e.clearinghouseState, '');
           this.emit();
           this.scheduleSync();
         }),
         sub.openOrders({ user }, e => {
           if (!live()) return;
-          this.applyOrders(e.orders);
+          this.applyOrders(e.orders, '');
           this.emit();
           this.scheduleSync();
         }),
@@ -994,7 +1026,7 @@ export class Hyperliquid {
           this.emit();
         }),
         sub.allMids(e => {
-          if (!live()) return;
+          if (!live() || hip3DexOfCoin(this.coin)) return;
           const m = +(e.mids as Record<string, string>)[this.coin];
           if (m > 0) {
             this.state.mid = m;
@@ -1007,6 +1039,31 @@ export class Hyperliquid {
       ]);
       if (!live()) return void Promise.allSettled(subs.map(s => s.unsubscribe()));
       this.subs = subs;
+      // Abonnements WebSocket HIP-3 (Trade.xyz) : isolés pour qu'un refus HIP-3 ne coupe jamais le DEX principal.
+      void Promise.all(
+        DEFAULT_HIP3_DEXS.map(async dex => {
+          try {
+            const [dChSub, dOrdSub] = await Promise.all([
+              sub.clearinghouseState({ user, dex }, e => {
+                if (!live()) return;
+                this.applyClearinghouse(e.clearinghouseState, dex);
+                this.emit();
+                this.scheduleSync();
+              }),
+              sub.openOrders({ user, dex }, e => {
+                if (!live()) return;
+                this.applyOrders(e.orders, dex);
+                this.emit();
+                this.scheduleSync();
+              }),
+            ]);
+            if (!live() || !this.ws) return void Promise.allSettled([dChSub.unsubscribe(), dOrdSub.unsubscribe()]);
+            this.subs.push(dChSub, dOrdSub);
+          } catch (err) {
+            console.warn(`[Hyperliquid] flux HIP-3 (${dex}) indisponible`, err);
+          }
+        }),
+      );
       // Disponible pour trader et mark price : lus à part, pour qu'un refus de ces flux ne coupe pas le reste.
       void this.watchAvailable(user);
       this.state.live = true;
@@ -1080,11 +1137,22 @@ export class Hyperliquid {
     const gen = this.coinGen;
     const acct = this.acctGen;
     const coin = this.coin;
+    const dex = hip3DexOfCoin(coin);
     const live = () => gen === this.coinGen && acct === this.acctGen;
     try {
-      const first = await this.info.activeAssetData({ user, coin });
+      const [first, dexMids] = await Promise.all([
+        this.info.activeAssetData({ user, coin }),
+        dex ? this.info.allMids({ dex }).catch(() => null) : null,
+      ]);
       if (!live()) return;
       this.applyActive(first);
+      if (dexMids) {
+        const m = +(dexMids as Record<string, string>)[coin];
+        if (m > 0) {
+          this.state.mid = m;
+          this.midAt = Date.now();
+        }
+      }
       this.emit();
       if (!this.ws) return;
       const sub = new SubscriptionClient({ transport: this.ws });
@@ -1107,6 +1175,44 @@ export class Hyperliquid {
       });
       if (!live() || !this.ws) return void ctx.unsubscribe().catch(() => {});
       this.activeSubs.push(ctx);
+      if (dex) {
+        const midSub = await sub.allMids({ dex }, e => {
+          if (!live()) return;
+          const m = +(e.mids as Record<string, string>)[coin];
+          if (m > 0) {
+            this.state.mid = m;
+            this.midAt = Date.now();
+            this.state.live = true;
+            this.emit();
+          }
+        });
+        if (!live() || !this.ws) return void midSub.unsubscribe().catch(() => {});
+        this.activeSubs.push(midSub);
+        // DEX HIP-3 hors liste par défaut (ex. flx, vntl) : abonnements compte à la demande.
+        if (!(DEFAULT_HIP3_DEXS as readonly string[]).includes(dex)) {
+          const [dCh, dOrd] = await Promise.all([this.info.clearinghouseState({ user, dex }), this.info.frontendOpenOrders({ user, dex })]);
+          if (!live()) return;
+          this.applyClearinghouse(dCh, dex);
+          this.applyOrders(dOrd, dex);
+          this.emit();
+          const [dChSub, dOrdSub] = await Promise.all([
+            sub.clearinghouseState({ user, dex }, e => {
+              if (!live()) return;
+              this.applyClearinghouse(e.clearinghouseState, dex);
+              this.emit();
+              this.scheduleSync();
+            }),
+            sub.openOrders({ user, dex }, e => {
+              if (!live()) return;
+              this.applyOrders(e.orders, dex);
+              this.emit();
+              this.scheduleSync();
+            }),
+          ]);
+          if (!live() || !this.ws) return void Promise.allSettled([dChSub.unsubscribe(), dOrdSub.unsubscribe()]);
+          this.activeSubs.push(dChSub, dOrdSub);
+        }
+      }
     } catch (err) {
       console.warn('[Hyperliquid] disponible pour trader ou mark price indisponible', err);
     }
@@ -1168,14 +1274,43 @@ export class Hyperliquid {
   private async loadAsset(): Promise<void> {
     const coin = this.coin;
     if (!coin || this.asset?.coin === coin) return;
+    const dex = hip3DexOfCoin(coin);
+    if (dex) {
+      this.perpDexs ??= (await this.info.perpDexs()) as ({ name: string } | null)[];
+      if (coin !== this.coin) return;
+      const perpDexIndex = this.perpDexs.findIndex(d => d?.name?.toLowerCase() === dex);
+      if (perpDexIndex < 1) throw new Error(t('hyperliquid.contractCoinNotFound', { coin }));
+      let uni = this.dexUniverses.get(dex);
+      if (!uni) {
+        uni = (await this.info.meta({ dex })).universe;
+        this.dexUniverses.set(dex, uni);
+      }
+      if (coin !== this.coin) return;
+      const localIndex = uni.findIndex(u => u.name.toLowerCase() === coin.toLowerCase());
+      if (localIndex < 0) throw new Error(t('hyperliquid.contractCoinNotFound', { coin }));
+      const u = uni[localIndex];
+      const onlyIsolated = isHip3OnlyIsolated(u);
+      this.asset = {
+        coin,
+        index: hip3AssetId(perpDexIndex, localIndex),
+        szDecimals: u.szDecimals,
+        maxLeverage: u.maxLeverage,
+        onlyIsolated,
+      };
+      this.state.maxLeverage = u.maxLeverage;
+      this.state.onlyIsolated = onlyIsolated;
+      return;
+    }
     this.universe ??= (await this.info.meta()).universe;
     // Actif changé pendant la lecture : c'est le `setCoin` suivant qui charge le sien.
     if (coin !== this.coin) return;
     const index = this.universe.findIndex(u => u.name === coin);
     if (index < 0) throw new Error(t('hyperliquid.contractCoinNotFound', { coin }));
     const u = this.universe[index];
-    this.asset = { coin, index, szDecimals: u.szDecimals, maxLeverage: u.maxLeverage };
+    const onlyIsolated = isHip3OnlyIsolated(u);
+    this.asset = { coin, index, szDecimals: u.szDecimals, maxLeverage: u.maxLeverage, onlyIsolated };
     this.state.maxLeverage = u.maxLeverage;
+    this.state.onlyIsolated = onlyIsolated;
   }
 
   /**
@@ -1197,11 +1332,14 @@ export class Hyperliquid {
     this.midAt = 0;
     this.markAt = 0;
     this.state.trade = null;
+    this.state.onlyIsolated = false;
     this.state.fills = [];
     this.state.error = null;
-    if (this.lastCh) this.applyClearinghouse(this.lastCh);
+    if (this.chByDex.size) this.recomputeClearinghouse();
+    else if (this.lastCh) this.applyClearinghouse(this.lastCh);
     else this.state.position = null;
-    if (this.lastOrders) this.applyOrders(this.lastOrders);
+    if (this.ordersByDex.size) this.recomputeOrders();
+    else if (this.lastOrders) this.applyOrders(this.lastOrders);
     else this.state.orders = [];
     this.emit();
     const old = this.activeSubs;
@@ -1303,37 +1441,55 @@ export class Hyperliquid {
   }
 
   /** Ordres ouverts : ceux de l'actif affiché (trading) et, à part, ceux des autres actifs (affichage seul). */
-  private applyOrders(raw: RawOrder[]): void {
-    this.lastOrders = raw;
-    this.state.orders = parseOrders(raw, this.coin);
-    this.state.otherOrders = parseOtherOrders(raw, this.coin);
+  private applyOrders(raw: RawOrder[], dex = ''): void {
+    this.ordersByDex.set(dex, raw);
+    if (dex === '') this.lastOrders = raw;
+    this.recomputeOrders();
   }
 
-  private applyClearinghouse(ch: {
-    marginSummary: { accountValue: string; totalMarginUsed?: string };
-    withdrawable: string;
-    assetPositions: {
-      position: {
-        coin: string;
-        szi: string;
-        entryPx: string;
-        liquidationPx: string | null;
-        unrealizedPnl: string;
-        returnOnEquity: string;
-        leverage: { type: string; value: number };
-        marginUsed: string;
-        positionValue: string;
-      };
-    }[];
-  }): void {
-    this.lastCh = ch;
-    this.state.accountValue = +ch.marginSummary.accountValue;
-    this.state.withdrawable = +ch.withdrawable;
-    const used = ch.marginSummary.totalMarginUsed;
-    this.state.marginUsed = used === undefined || !Number.isFinite(+used) ? null : +used;
-    // Toutes les positions du compte (panneau sous le graphique) ; celle de l'actif affiché reste à part dans
-    // `position`, lue partout ailleurs (ticket, lignes du graphique, confirmations).
-    type Raw = (typeof ch.assetPositions)[number]['position'];
+  private recomputeOrders(): void {
+    const merged: RawOrder[] = [];
+    for (const list of this.ordersByDex.values()) merged.push(...list);
+    this.state.orders = parseOrders(merged, this.coin);
+    this.state.otherOrders = parseOtherOrders(merged, this.coin);
+  }
+
+  private applyClearinghouse(
+    ch: {
+      marginSummary: { accountValue: string; totalMarginUsed?: string };
+      withdrawable: string;
+      assetPositions: {
+        position: {
+          coin: string;
+          szi: string;
+          entryPx: string;
+          liquidationPx: string | null;
+          unrealizedPnl: string;
+          returnOnEquity: string;
+          leverage: { type: string; value: number };
+          marginUsed: string;
+          positionValue: string;
+        };
+      }[];
+    },
+    dex = '',
+  ): void {
+    this.chByDex.set(dex, ch);
+    if (dex === '') this.lastCh = ch;
+    this.recomputeClearinghouse();
+  }
+
+  private recomputeClearinghouse(): void {
+    const activeDex = hip3DexOfCoin(this.coin) ?? '';
+    const primary = this.chByDex.get(activeDex) ?? this.chByDex.get('');
+    if (primary) {
+      this.state.accountValue = +primary.marginSummary.accountValue;
+      this.state.withdrawable = +primary.withdrawable;
+      const used = primary.marginSummary.totalMarginUsed;
+      this.state.marginUsed = used === undefined || !Number.isFinite(+used) ? null : +used;
+    }
+    type Ch = Parameters<Hyperliquid['applyClearinghouse']>[0];
+    type Raw = Ch['assetPositions'][number]['position'];
     const positionOf = (p: Raw): HlPosition => ({
       size: +p.szi,
       entry: +p.entryPx,
@@ -1345,10 +1501,19 @@ export class Hyperliquid {
       margin: +p.marginUsed,
       value: +p.positionValue,
     });
-    const open = ch.assetPositions.map(a => a.position).filter(p => +p.szi !== 0);
-    this.state.positions = open.map(p => ({ coin: p.coin, ...positionOf(p) }));
-    const p = open.find(x => x.coin === this.coin);
-    this.state.position = p ? positionOf(p) : null;
+    const all: HlState['positions'] = [];
+    let currentPos: HlPosition | null = null;
+    for (const [dex, ch] of this.chByDex) {
+      for (const a of ch.assetPositions) {
+        const p = a.position;
+        if (+p.szi === 0) continue;
+        const pos = positionOf(p);
+        all.push({ coin: p.coin, ...(dex ? { dex } : {}), ...pos });
+        if (p.coin === this.coin) currentPos = pos;
+      }
+    }
+    this.state.positions = all;
+    this.state.position = currentPos;
   }
 
   private applyFills(
@@ -1514,11 +1679,12 @@ export class Hyperliquid {
     const priceStale = Date.now() - this.midAt > FRESH_MS;
     const gen = this.coinGen;
     const acct = this.acctGen;
+    const dex = hip3DexOfCoin(this.coin);
     try {
       const [mids, ch, orders] = await Promise.all([
-        priceStale ? this.info.allMids() : null,
-        this.info.clearinghouseState({ user }),
-        this.info.frontendOpenOrders({ user }),
+        priceStale ? this.info.allMids(dex ? { dex } : undefined) : null,
+        this.info.clearinghouseState(dex ? { user, dex } : { user }),
+        this.info.frontendOpenOrders(dex ? { user, dex } : { user }),
       ]);
       // Actif changé pendant la lecture : rien n'est retenu de cette réponse, lue pour l'ancien.
       if (this.coinGen !== gen) throw new Error(t('hyperliquid.assetChangedDuringThe'));
@@ -1531,8 +1697,8 @@ export class Hyperliquid {
         this.midAt = Date.now();
       }
       if (this.state.mark !== null && Date.now() - this.markAt > MARK_FRESH_MS) this.state.mark = null;
-      this.applyClearinghouse(ch);
-      this.applyOrders(orders);
+      this.applyClearinghouse(ch, dex ?? '');
+      this.applyOrders(orders, dex ?? '');
       this.emit();
     } catch (err) {
       throw new Error(
@@ -1546,24 +1712,26 @@ export class Hyperliquid {
   // affiché (changement d'actif sans rechargement). Les méthodes `…Now` sont les mêmes actions, appelées par une
   // action déjà en cours (TP et SL d'une entrée, fermeture au marché) : elles ne sont ni gelées ni suivies à part.
 
-  /** Change le levier de l'actif affiché (et le mode croisé ou isolé). */
+  /** Change le levier de l'actif affiché (et le mode croisé ou isolé ; isolé forcé si `onlyIsolated`). */
   setLeverage(coin: string, leverage: number, cross: boolean): Promise<void> {
     return this.act(false, async () => {
       const { ex, asset } = this.ready(coin);
-      await ex.updateLeverage({ asset: asset.index, isCross: cross, leverage: Math.round(leverage) }, this.expiry());
+      const isCross = asset.onlyIsolated ? false : cross;
+      await ex.updateLeverage({ asset: asset.index, isCross, leverage: Math.round(leverage) }, this.expiry());
     });
   }
 
   /**
    * Levier voulu pour une entrée (audit M-08), appliqué par `enterNow` juste avant l'envoi, après tous les contrôles
    * et sous le même verrou que l'ordre. Rien à faire si une position est ouverte (c'est son levier qui vaut) ou si le
-   * levier et le mode de l'actif sont déjà ceux demandés.
+   * levier et le mode de l'actif sont déjà ceux demandés. Force `isCross: false` sur un contrat `onlyIsolated`.
    */
   private async entryLeverageNow(ex: ExchangeClient, asset: Asset, want: EntryLeverage | null | undefined): Promise<void> {
     if (!want || this.state.position) return;
+    const isCross = asset.onlyIsolated ? false : want.cross;
     const t = this.state.trade;
-    if (t && t.leverage === want.leverage && t.cross === want.cross) return;
-    await ex.updateLeverage({ asset: asset.index, isCross: want.cross, leverage: Math.round(want.leverage) }, this.expiry());
+    if (t && t.leverage === want.leverage && t.cross === isCross) return;
+    await ex.updateLeverage({ asset: asset.index, isCross, leverage: Math.round(want.leverage) }, this.expiry());
     void this.refreshAvailable();
   }
 

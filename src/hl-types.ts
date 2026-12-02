@@ -22,6 +22,8 @@ export interface HlPosition {
  */
 export interface HlAnyPosition extends HlPosition {
   coin: string;
+  /** DEX HIP-3 d'origine (`'xyz'`…), absent pour le DEX perpétuel principal. */
+  dex?: string;
 }
 
 export type HlOrderKind = 'limit' | 'tp' | 'sl' | 'stop';
@@ -64,6 +66,8 @@ export interface HlOrder {
 /** Ordre ouvert sur un autre actif que celui affiché : lecture seule, pour le panneau des positions. */
 export interface HlOtherOrder extends HlOrder {
   coin: string;
+  /** DEX HIP-3 d'origine (`'xyz'`…), absent pour le DEX perpétuel principal. */
+  dex?: string;
 }
 
 export interface HlFill {
@@ -134,6 +138,8 @@ export interface HlState {
    */
   trade: { avail: [number, number]; maxSz: [number, number]; leverage: number; cross: boolean } | null;
   maxLeverage: number;
+  /** Vrai si le contrat affiché impose la marge isolée (fréquent sur HIP-3, MAJ-0041). */
+  onlyIsolated: boolean;
   error: string | null;
   /**
    * Remarque sur la garde de la clé de l'agent, affichée dans la carte : clé gardée en mémoire seulement (coffre
@@ -147,11 +153,13 @@ export interface HlState {
   walletNote: string | null;
 }
 
-/** Caractéristiques d'un contrat : rang dans la liste des actifs, décimales de taille, levier maximal. */
+/** Caractéristiques d'un contrat : rang dans la liste des actifs (ou assetId HIP-3), décimales de taille, levier maximal. */
 export interface AssetBase {
   index: number;
   szDecimals: number;
   maxLeverage: number;
+  /** Vrai si le contrat n'autorise que la marge isolée (HIP-3 `onlyIsolated` / `noCross` / `strictIsolated`). */
+  onlyIsolated?: boolean;
 }
 
 /** Contrat de l'actif d'un compte, avec son nom : vérifié avant chaque envoi (`guard`). */

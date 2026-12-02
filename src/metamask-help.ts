@@ -5,6 +5,7 @@
  */
 import { html, type SafeHtml } from './safe-html';
 import { SITE } from './theme';
+import { isMobileWalletEnv, metamaskDeepLink, provider } from './hl-metamask';
 import { t } from './i18n';
 
 const metamaskHelp = (): string => t('metamaskHelp.connectingMetamaskOnlyGives');
@@ -14,6 +15,12 @@ export const METAMASK_FAQ = `${SITE}/#metamask`;
 
 export function connectButton(disabled = false): SafeHtml {
   const help = metamaskHelp();
+  const mobileNoWallet = isMobileWalletEnv() && !provider();
+  if (mobileNoWallet) {
+    return html`<a class="primary hl-mm-deeplink" href="${metamaskDeepLink()}" rel="noopener">${t('mobile.openInMetamask')}</a>
+      <a class="hl-help" href="${METAMASK_FAQ}" target="_blank" rel="noopener" title="${help}" aria-label="${t('metamaskHelp.metamaskConnectionSecurityFaq')}">?</a>
+      <p class="note hl-mm-mobile-note">${t('mobile.metamaskMobileHint')}</p>`;
+  }
   return html`<button type="button" class="primary" data-act="connect" title="${help}" ${disabled && html`disabled`}>${t('metamaskHelp.connectMetamask')}</button>
     <a class="hl-help" href="${METAMASK_FAQ}" target="_blank" rel="noopener" title="${help}" aria-label="${t('metamaskHelp.metamaskConnectionSecurityFaq')}">?</a>`;
 }

@@ -1,8 +1,6 @@
 {
-  "genereLe": "2026-12-01T07:29:17.181Z",
-  "commitSource": "05ac81f5a447ede44ec625d4fb4e160d36b43318",
-  "commitExport": "b42f1757ebe061b44b909e5fd9e8910369749d1a",
-  "noteCommit": "commitSource est le commit de référence (--commit) : les sources publiées y sont identiques à celles de commitExport, le commit depuis lequel l’export a été lancé.",
+  "genereLe": "2026-12-02T10:13:04.888Z",
+  "commitSource": "5b6275db0ce8e86bac58c02563076647b46b980c",
   "note": "Chaque fichier est la copie du commit commitSource (modifieDepuisCommit = false), sauf avertissement ci-dessus.",
   "fichiers": [
     {
@@ -10,7 +8,7 @@
       "source": "app/src/hyperliquid.ts",
       "nature": "copie conforme",
       "role": "Compte Hyperliquid : connexion MetaMask, agent de trading, signatures, ordres",
-      "sha256": "3ab329ca7440363866bf13ee514fd4890b7e0c452a54ae46a4bff85dcff2c2cc",
+      "sha256": "661a3ae9bcb49b4df12656b4fdf371c00a8d2ddff34327a39208477b7e33c7d7",
       "modifieDepuisCommit": false
     },
     {
@@ -18,7 +16,7 @@
       "source": "app/src/hl-metamask.ts",
       "nature": "copie conforme",
       "role": "Dialogue avec MetaMask : signataire de l’autorisation de l’agent, comptes connectés",
-      "sha256": "32281448f6a6a458c639ff5199d6d24897a2119259469e277b1eee0343535e9b",
+      "sha256": "e66767233bcedb868a2969c6d5da4aaf2cec505c91b1376aa84decaeb2f7fc71",
       "modifieDepuisCommit": false
     },
     {
@@ -42,7 +40,7 @@
       "source": "app/src/hl-orders.ts",
       "nature": "copie conforme",
       "role": "Lecture des ordres ouverts publiés et recalage des protections",
-      "sha256": "362cb34b2c4b6e674eb3700f7bc80552fab755999f8c0fbccb5ae3b56d9a1dc3",
+      "sha256": "c06ccde5cc8b0a3e88be34b86dd241fa01357bd3eccdc089cf64b3e8be253114",
       "modifieDepuisCommit": false
     },
     {
@@ -66,7 +64,7 @@
       "source": "app/src/hl-types.ts",
       "nature": "copie conforme",
       "role": "Types du compte (positions, ordres, état publié, contrats)",
-      "sha256": "48274731ad779dd34e268e473f84c12e5ed50bfc302fc1b93ccce9b71a7ebd23",
+      "sha256": "a41b64b5c158ae4ed2d85525075e34bdee00a14a16d0a721cd676c8654da1d7d",
       "modifieDepuisCommit": false
     },
     {
@@ -98,7 +96,7 @@
       "source": "app/src/metamask-help.ts",
       "nature": "copie conforme",
       "role": "Bouton « Connecter MetaMask », texte d’aide et avertissement de risque",
-      "sha256": "788aaae13978fc0ca4040e05eedaed2d2feadcefac4ced29d54d54537aab7ba9",
+      "sha256": "1cd93c7c274cf4139c4852e3a3206da6fada8de140f47168e946ee9367b0395b",
       "modifieDepuisCommit": false
     },
     {
@@ -114,7 +112,7 @@
       "source": "app/src/theme.ts",
       "nature": "copie conforme",
       "role": "Dépendance de metamask-help.ts (adresse du site, échappement HTML)",
-      "sha256": "2194135b17a7afbaded88bdc3d1017d9f3935425e0ec76cd02ae46d2d8e16eda",
+      "sha256": "1f8e92d491f18958bc145dd2356c0d0d279b1a1c452fa5f395c1ddc150f2cc19",
       "modifieDepuisCommit": false
     },
     {
@@ -154,7 +152,7 @@
       "source": "app/src/i18n/en.ts",
       "nature": "copie conforme",
       "role": "Traductions anglaises",
-      "sha256": "1309aea241e8708acfac246e5e4d78795b22e3f226f7ff49bd7901d562779fd1",
+      "sha256": "c3dbee731750a0bca60ce8525eeab65eef903b965d2f21c95e650b7ea2a51815",
       "modifieDepuisCommit": false
     },
     {
@@ -162,7 +160,7 @@
       "source": "app/src/i18n/fr.ts",
       "nature": "copie conforme",
       "role": "Traductions françaises",
-      "sha256": "96cde6a3d061a21af1653e207ac25cc7c723ca1bc7829fe406863cb2c2b677ed",
+      "sha256": "8fa0d128b16add9ef0f3889612fa18e4208fc51c8e8a5191370319df3345c355",
       "modifieDepuisCommit": false
     },
     {
@@ -306,7 +304,7 @@
       "source": "app/src/trade-ui.ts",
       "nature": "copie conforme",
       "role": "Interface de trading : boutons qui déclenchent connexion, signatures, révocation (lecture seule, non compilé)",
-      "sha256": "5ec3bd37cd55053363bd58455503a49743c61e4f3663b989b33ea8f3bbe1fad4",
+      "sha256": "9023b417b1a79ca5f73ac426a8fb4e7c535712d188caef72337791737ca15c64",
       "modifieDepuisCommit": false
     },
     {
@@ -314,7 +312,7 @@
       "source": "app/src/ui/positions-panel.ts",
       "nature": "copie conforme",
       "role": "Panneau des positions (renderPositions) : boutons Fermer, Point mort, Annuler (testé par trade-switch.test.ts)",
-      "sha256": "a5126044478e59354049d8a03a469a7882ff1d9b85e48b6d3bb67598e9840db0",
+      "sha256": "927814988cef927817b0e49b7f05d2dec9e04c716b114a931f7eb0ee58e206e8",
       "modifieDepuisCommit": false
     },
     {
@@ -330,7 +328,7 @@
       "source": "app/src/ui/dom.ts",
       "nature": "copie conforme",
       "role": "Dépendance de positions-panel.ts (écritures du DOM, par safe-html.ts)",
-      "sha256": "d6bc52ea3a1d29282bcb4f3fee681327a5169b0f49f937f1101aa03b11d8ef44",
+      "sha256": "375ae25571e03a1ea446c35f0347765650aa4d830ddb2b2966452ad0fc75bef0",
       "modifieDepuisCommit": false
     },
     {
@@ -346,7 +344,7 @@
       "source": "app/src/hip3-meta.ts",
       "nature": "copie conforme",
       "role": "Métadonnées HIP-3 lues par coin-logo.ts",
-      "sha256": "034a7e33a45298d5675c94613537cbf1591764538bfbb1c3ec5a9fd3d4a5311b",
+      "sha256": "94b23eefa61a9189f30f7d3cc4bdf1224bb1769a03a1c9ecc906b57e3ed93580",
       "modifieDepuisCommit": false
     },
     {

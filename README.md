@@ -6,7 +6,7 @@ Ce dépôt contient **uniquement** le code de [HyperChart](https://hyperchart.tr
 connexion MetaMask, signatures demandées, portefeuille « agent » de trading Hyperliquid, garde de sa clé
 et révocation. Le reste de l’application (graphiques, données de marché, compte utilisateur) n’y figure pas.
 
-Les fichiers sont des **copies conformes** de ceux de l’application, à la date du 2026-12-01 (commit privé `05ac81f5a447ede44ec625d4fb4e160d36b43318`).
+Les fichiers sont des **copies conformes** de ceux de l’application, à la date du 2026-12-02 (commit privé `5b6275db0ce8e86bac58c02563076647b46b980c`).
 L’export refuse de produire ce dépôt si un fichier diffère de ce commit. `MANIFEST.json` donne l’empreinte SHA-256 de
 chacun et signale les seules exceptions :
 

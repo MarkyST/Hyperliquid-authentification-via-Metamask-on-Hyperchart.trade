@@ -114,6 +114,10 @@ export function pageElements() {
     hideDrawings: $<HTMLButtonElement>('#hide-drawings'),
     bare: $<HTMLButtonElement>('#bare'),
     hideHl: $<HTMLButtonElement>('#hide-hl'),
+    compareBtn: $<HTMLButtonElement>('#compare-btn'),
+    derivCard: $('#derivatives-card'),
+    derivCov: $('#deriv-cov'),
+    derivBody: $('#deriv-body'),
   };
 }
 

@@ -20,6 +20,7 @@ import { pctToUsdc, powerPct } from './ticket';
 import * as calc from './trade-calc';
 import type { Ticket } from './trade-calc';
 import { asset, hlTradingCoin, openCoin } from './asset';
+import { hip3DexLabel, hip3DexOfCoin } from './hip3-meta';
 import { connectButton, RISK_ACK_KEY, riskNotice } from './metamask-help';
 import { renderPositions } from './ui/positions-panel';
 import { SHARE_ICON } from './ui/icons';
@@ -726,9 +727,14 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
     const deskSeg = html`<div class="tk-seg tk-desk" role="group" aria-label="Mode du ticket"><button type="button" data-desk="simple" aria-pressed="${String(deskMode === 'simple')}">Simple</button><button type="button" data-desk="scale" aria-pressed="${String(deskMode === 'scale')}">Scale</button><button type="button" data-desk="twap" aria-pressed="${String(deskMode === 'twap')}">TWAP</button></div>`;
     const sideSeg = html`<div class="tk-side" role="group" aria-label="${tx('tradeUi.side')}"><button type="button" data-side="buy" aria-pressed="${String(buySide)}">${tx('tradeUi.buyLong')}</button><button type="button" data-side="sell" aria-pressed="${String(!buySide)}">${tx('tradeUi.sellShort')}</button></div>`;
     const blocked = busy;
+    if (s.onlyIsolated && ticket.cross) ticket.cross = false;
+    const hip3Dex = hip3DexOfCoin(hlCoin);
+    const hip3Tag = hip3Dex
+      ? html`<p class="hl-hip3-badge">${hip3DexLabel(hip3Dex)} · HIP-3${s.onlyIsolated ? ` · ${tx('tradeUi.isolatedOnly')}` : ''}</p>`
+      : '';
     const ticketHtml = s.trading
       ? deskMode === 'scale'
-        ? html`<div class="hl-ticket tk-scale" data-side="${buySide ? 'up' : 'down'}">${deskSeg}${sideSeg}
+        ? html`<div class="hl-ticket tk-scale" data-side="${buySide ? 'up' : 'down'}">${hip3Tag}${deskSeg}${sideSeg}
           <div class="tk-pair">
             <label>${tx('tradeUi.scaleLow')}<input type="number" name="scLow" step="${priceStep()}" min="0" value="${scale.low ?? ''}" placeholder="${tx('tradeUi.price')}" /></label>
             <label>${tx('tradeUi.scaleHigh')}<input type="number" name="scHigh" step="${priceStep()}" min="0" value="${scale.high ?? ''}" placeholder="${tx('tradeUi.price')}" /></label>
@@ -741,7 +747,7 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
           <button type="button" class="tk-submit ${buySide ? 'buy' : 'sell'}" data-act="scale-submit"${blocked ? ' disabled' : ''}>${buySide ? tx('tradeUi.placeScaleBuy') : tx('tradeUi.placeScaleSell')}</button>
         </div>`
         : deskMode === 'twap'
-          ? html`<div class="hl-ticket tk-twap" data-side="${buySide ? 'up' : 'down'}">${deskSeg}${sideSeg}
+          ? html`<div class="hl-ticket tk-twap" data-side="${buySide ? 'up' : 'down'}">${hip3Tag}${deskSeg}${sideSeg}
           <div class="tk-field"><span>${tx('tradeUi.totalAmount')}</span><input type="number" name="twUsdc" min="10" step="10" value="${twapForm.usdc}" /><span class="unit">USDC</span></div>
           <div class="tk-field"><span>${tx('tradeUi.duration')}</span><input type="number" name="twMin" min="5" max="1440" step="1" value="${twapForm.minutes}" /><span class="unit">min</span></div>
           <div class="tk-checks">
@@ -751,7 +757,7 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
           <p class="note">${tx('tradeUi.twapHelp')}</p>
           <button type="button" class="tk-submit ${buySide ? 'buy' : 'sell'}" data-act="twap-submit"${blocked ? ' disabled' : ''}>${tx('tradeUi.launchTwap')}</button>
         </div>`
-          : html`<div class="hl-ticket" data-side="${buySide ? 'up' : 'down'}">${deskSeg}${sideSeg}
+          : html`<div class="hl-ticket" data-side="${buySide ? 'up' : 'down'}">${hip3Tag}${deskSeg}${sideSeg}
           <div class="tk-seg" role="group" aria-label="${tx('tradeUi.orderTypeLabel')}"><button type="button" data-type="market" aria-pressed="${String(!limitMode)}">${tx('tradeUi.marketLabel')}</button><button type="button" data-type="limit" aria-pressed="${String(limitMode)}">${tx('tradeUi.limitLabel')}</button></div>
           <dl class="tk-info">
             <div><dt>${tx('tradeUi.availableForTrading')}</dt><dd data-tk="avail">—</dd></div>
@@ -776,7 +782,7 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
           <div class="tk-risk"><label>${tx('tradeUi.risk')} <input type="number" name="riskPct" step="0.1" min="0.1" max="100" value="${ticket.riskPct}" /><span class="unit">${tx('tradeUi.ofAccount')}</span></label><button type="button" data-act="risk-size" title="${tx('tradeUi.calculatesTheSizeThat')}">${tx('tradeUi.sizeByRisk')}</button></div>`
               : ''
           }
-          ${p ? html`<div class="tk-lev"><span>${tx('tradeUi.leverage')}</span><b>${p.leverage}× ${p.cross ? tx('tradeUi.cross') : tx('tradeUi.isolated')}</b><small>${tx('tradeUi.sameAsThePosition')}</small></div>` : html`<div class="tk-lev"><span>${tx('tradeUi.leverage')}</span><input type="number" name="lev" min="1" max="${s.maxLeverage}" step="1" value="${ticket.leverage}" title="${tx('tradeUi.mouseWheel1')}" /><select name="mode"><option value="cross"${ticket.cross ? ' selected' : ''}>${tx('tradeUi.cross2')}</option><option value="iso"${ticket.cross ? '' : ' selected'}>${tx('tradeUi.isolated2')}</option></select></div>`}
+          ${p ? html`<div class="tk-lev"><span>${tx('tradeUi.leverage')}</span><b>${p.leverage}× ${p.cross ? tx('tradeUi.cross') : tx('tradeUi.isolated')}</b><small>${tx('tradeUi.sameAsThePosition')}</small></div>` : html`<div class="tk-lev"><span>${tx('tradeUi.leverage')}</span><input type="number" name="lev" min="1" max="${s.maxLeverage}" step="1" value="${ticket.leverage}" title="${tx('tradeUi.mouseWheel1')}" />${s.onlyIsolated ? html`<select name="mode" disabled title="${tx('tradeUi.isolatedOnlyHip3')}"><option value="iso" selected>${tx('tradeUi.isolated2')}</option></select><small>${tx('tradeUi.isolatedOnly')}</small>` : html`<select name="mode"><option value="cross"${ticket.cross ? ' selected' : ''}>${tx('tradeUi.cross2')}</option><option value="iso"${ticket.cross ? '' : ' selected'}>${tx('tradeUi.isolated2')}</option></select>`}</div>`}
           <button type="button" class="tk-submit ${buySide ? 'buy' : 'sell'}" data-act="submit"${busy ? ' disabled' : ''}>${limitMode ? (buySide ? tx('tradeUi.placeLimitBuy') : tx('tradeUi.placeLimitSell')) : buySide ? tx('tradeUi.buyLong2') : tx('tradeUi.sellShort2')}</button>
           <dl class="tk-info tk-sum" data-tk="sum"></dl>
           <details class="more"><summary>${tx('tradeUi.safeguardTitle')}</summary><label class="tk-field"><span>${tx('tradeUi.orderMax')}</span><input type="number" name="maxOrder" min="${calc.MAX_ORDER_FLOOR}" step="10" value="${maxOrder ?? ''}" placeholder="${tx('tradeUi.none')}" title="${tx('tradeUi.aboveMax')}" /><span class="unit">USDC</span></label><label class="tk-check"><input type="checkbox" name="oneClick"${oneClick ? ' checked' : ''} /> ${tx('tradeUi.oneClickLabel')}</label><p class="note">${tx('tradeUi.confirmationSafeguard', { pct: calc.FAR_LIMIT * 100 })}</p></details>
@@ -1272,7 +1278,7 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
     const risk = t.name === 'riskPct' ? calc.riskPctInput(t.value) : null;
     if (risk !== null) ticket.riskPct = risk;
     else if (t.name === 'lev') ticket.leverage = calc.leverageInput(t.value, cur().state.maxLeverage);
-    else if (t.name === 'mode') ticket.cross = t.value === 'cross';
+    else if (t.name === 'mode') ticket.cross = cur().state.onlyIsolated ? false : t.value === 'cross';
     else return refreshTicket();
     saveTicket();
     render();

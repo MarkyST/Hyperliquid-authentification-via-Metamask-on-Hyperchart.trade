@@ -12,6 +12,7 @@
 // Sans compte suivi (trading pas encore chargé), le panneau garde le bandeau d'index.html. Il se replie sur son
 // titre (réglage retenu), ce qui rend la hauteur au graphique.
 import type { HlAnyPosition, HlOrder, HlOtherOrder } from '../hyperliquid';
+import { hip3CanonicalFromSymbol, hip3DexLabel, hip3DexOfCoin } from '../hip3-meta';
 import { chooseCoin, rowPrice } from '../coin-picker';
 import * as f from '../format';
 import { EMPTY_HTML, html, type SafeHtml } from '../safe-html';
@@ -59,6 +60,9 @@ function positionRow(p: HlAnyPosition, v: PositionsView): SafeHtml {
   const long = p.size > 0;
   const side = long ? 'up' : 'down';
   const coin = p.coin;
+  const dex = p.dex ?? hip3DexOfCoin(p.coin);
+  const showCoin = hip3CanonicalFromSymbol(p.coin);
+  const dexTag = dex ? html` <em class="pos-dex">${hip3DexLabel(dex)}</em>` : '';
   const isShown = p.coin === v.shownCoin;
   const fmt = (x: number) => px(p.coin, v.shownCoin, x);
   const size = Math.abs(p.size);
@@ -73,11 +77,11 @@ function positionRow(p: HlAnyPosition, v: PositionsView): SafeHtml {
             : ''
         }`
       : html`<span class="pos-none" title="${tx('positionsPanel.turnOnTradingIn')}">${tx('positionsPanel.readOnly')}</span>`
-    : html`<button type="button" data-show="${coin}" aria-label="${tx('positionsPanel.showCoinOnThe', { coin })}" title="${tx('positionsPanel.showCoinOnThe', { coin })}">${tx('positionsPanel.show')}</button>`;
+    : html`<button type="button" data-show="${showCoin}" aria-label="${tx('positionsPanel.showCoinOnThe', { coin })}" title="${tx('positionsPanel.showCoinOnThe', { coin })}">${tx('positionsPanel.show')}</button>`;
   // Carte P&L partageable (lecture seule) : sur toutes les lignes, trading activé ou non ; trade-ui.ts l'ouvre.
   const share = html`<button type="button" class="pos-share" data-pnl-card="${coin}" aria-label="${tx('positionsPanel.createAPL', { coin })}" title="${tx('positionsPanel.pLCard')}">${SHARE_ICON}</button>`;
-  return html`<tr data-side="${side}"${isShown ? html` class="shown"` : ''}>
-    <th scope="row"><span class="pos-coin"><i class="pos-bar" aria-hidden="true"></i>${coinLogoHtml(p.coin, 20)}<span><b>${coin}</b><small class="${side}">${long ? tx('positionsPanel.long') : tx('positionsPanel.short')} · ${String(p.leverage)}× ${p.cross ? tx('positionsPanel.cross') : tx('positionsPanel.isolated')}</small></span></span></th>
+  return html`<tr data-side="${side}"${isShown ? html` class="shown"` : ''}${dex ? html` data-dex="${dex}"` : ''}>
+    <th scope="row"><span class="pos-coin"><i class="pos-bar" aria-hidden="true"></i>${coinLogoHtml(p.coin, 20)}<span><b>${coin}${dexTag}</b><small class="${side}">${long ? tx('positionsPanel.long') : tx('positionsPanel.short')} · ${String(p.leverage)}× ${p.cross ? tx('positionsPanel.cross') : tx('positionsPanel.isolated')}</small></span></span></th>
     <td>${qty(size, coin)}</td>
     <td>${f.usdc(Math.abs(p.value))}</td>
     <td>${fmt(p.entry)}</td>
@@ -93,6 +97,9 @@ function positionRow(p: HlAnyPosition, v: PositionsView): SafeHtml {
 /** Une ligne d'ordre ouvert. L'annulation n'existe que pour l'actif affiché (même code que la carte). */
 function orderRow(o: HlOrder | HlOtherOrder, v: PositionsView): SafeHtml {
   const coin = 'coin' in o ? o.coin : v.shownCoin;
+  const dex = ('dex' in o ? o.dex : undefined) ?? hip3DexOfCoin(coin);
+  const showCoin = hip3CanonicalFromSymbol(coin);
+  const dexTag = dex ? html` <em class="pos-dex">${hip3DexLabel(dex)}</em>` : '';
   const isShown = coin === v.shownCoin;
   const c = coin;
   const fmt = (x: number) => px(coin, v.shownCoin, x);
@@ -100,9 +107,9 @@ function orderRow(o: HlOrder | HlOtherOrder, v: PositionsView): SafeHtml {
     ? v.trading
       ? html`<button type="button" data-cancel="${o.oid}" data-coin="${c}" aria-label="${tx('positionsPanel.cancelLabelOrderAt', { label: o.label, price: fmt(o.price) })}"${v.busy ? html` disabled` : ''}>${tx('positionsPanel.cancel')}</button>`
       : ''
-    : html`<button type="button" data-show="${c}" aria-label="${tx('positionsPanel.showCoinOnThe', { coin: c })}" title="${tx('positionsPanel.showCoinOnThe', { coin: c })}">${tx('positionsPanel.show')}</button>`;
-  return html`<tr data-side="${o.buy ? 'up' : 'down'}">
-    <th scope="row"><span class="pos-coin">${coinLogoHtml(coin, 20)}<b>${c}</b></span></th>
+    : html`<button type="button" data-show="${showCoin}" aria-label="${tx('positionsPanel.showCoinOnThe', { coin: c })}" title="${tx('positionsPanel.showCoinOnThe', { coin: c })}">${tx('positionsPanel.show')}</button>`;
+  return html`<tr data-side="${o.buy ? 'up' : 'down'}"${dex ? html` data-dex="${dex}"` : ''}>
+    <th scope="row"><span class="pos-coin">${coinLogoHtml(coin, 20)}<b>${c}${dexTag}</b></span></th>
     <td class="left">${o.label}</td>
     <td class="${o.buy ? 'up' : 'down'}">${o.buy ? tx('positionsPanel.buy') : tx('positionsPanel.sell')}</td>
     <td>${fmt(o.price)}</td>

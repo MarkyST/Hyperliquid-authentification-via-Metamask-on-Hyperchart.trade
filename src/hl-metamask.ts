@@ -131,6 +131,19 @@ export type WalletProvider = EIP1193Provider & { on?: (event: string, cb: (accou
 /** Message unique quand aucun portefeuille n'est trouvé (MAJ-0030). Texte brut, jamais du HTML. */
 export const noWallet = (): string => tr('hlMetamask.noWallet');
 
+/** Vrai sur smartphone/tablette iOS ou Android (où aucune extension MetaMask n'est injectée hors navigateur intégré). */
+export function isMobileWalletEnv(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+}
+
+/** Lien universel ouvrant l'application courante dans le navigateur intégré de MetaMask Mobile. */
+export function metamaskDeepLink(
+  host = typeof location !== 'undefined' ? `${location.host}${location.pathname}` : 'app.hyperchart.trade/',
+): string {
+  return `https://metamask.app.link/dapp/${host.replace(/^https?:\/\//, '')}`;
+}
+
 // ───────────── Détection du portefeuille (EIP-6963, MAJ-0030) ─────────────
 // Avec plusieurs portefeuilles (Rabby, Phantom, Coinbase…), window.ethereum peut appartenir à un autre que MetaMask, et
 // MetaMask peut ne s'annoncer que par EIP-6963. Les annonces sont gardées par objet `window` : une fenêtre remplacée
