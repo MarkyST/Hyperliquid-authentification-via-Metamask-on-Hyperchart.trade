@@ -41,8 +41,11 @@ export const WORKSPACES_KEY = 'strate.workspaces.v1';
 /** Espace par défaut (aucun espace enregistré ou valeur illisible). */
 export const DEFAULT_WORKSPACE_ID = 'w-principal';
 
+/** Listes personnelles d'actifs (Favoris et listes créées), synchronisées avec le compte et propres à chaque espace. */
+export const WATCHLISTS_KEY = 'strate.watchlists.v1';
+
 /** Clés propres à un espace de travail (jamais les tracés ni les notes : les alertes du serveur n'en dépendent pas). */
-export const WORKSPACE_KEYS: readonly string[] = [SETTINGS_KEY, 'strate.chart-look.v1', 'strate.watchlists.v1'];
+export const WORKSPACE_KEYS: readonly string[] = [SETTINGS_KEY, 'strate.chart-look.v1', WATCHLISTS_KEY];
 
 /** Espace à ouvrir au prochain démarrage (bascule demandée juste avant le rechargement), propre à cet appareil. */
 export const WORKSPACE_SWITCH_KEY = 'strate:workspace-switch';

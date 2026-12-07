@@ -14,7 +14,7 @@ import { buyingPower, planTicket, positionAfter, SIZE_NUDGE, usdcForRisk, type M
 import type { ScaleDist } from './scale-orders';
 import type { HlTwap } from './hl-types';
 import * as f from './format';
-import { coinQty as btc, shortAddr, signedUsdc as signedUsd, usdc as usd } from './format';
+import { tradeCoinQty as btc, shortAddr, signedUsdc as signedUsd, usdc as usd } from './format';
 import { getLocale, intlLocale, t as tx } from './i18n';
 
 /**
@@ -473,10 +473,10 @@ export function prepareEntry(i: EntryInput): Refusal | EntryOrder {
           tx('tradeCalc.limitPrice'),
           tx('tradeCalc.priceHyperliquidPriceNow', {
             price: wirePriceText(entryWire!),
-            now: m ? tx('tradeCalc.priceCurrently', { price: f.price(m) }) : tx('tradeCalc.currentPriceUnknown'),
+            now: m ? tx('tradeCalc.priceCurrently', { price: f.tradePrice(m) }) : tx('tradeCalc.currentPriceUnknown'),
           }),
         ]
-      : [tx('tradeCalc.price'), tx('tradeCalc.atMarketReferencePrice', { price: f.price(entry) })],
+      : [tx('tradeCalc.price'), tx('tradeCalc.atMarketReferencePrice', { price: f.tradePrice(entry) })],
     ...(limit ? [] : marketBoundRows(entry, buy, i.szDecimals)),
     leverageRow(t, pos),
     [
@@ -494,7 +494,7 @@ export function prepareEntry(i: EntryInput): Refusal | EntryOrder {
       tx('tradeCalc.sideSizeAverageEntry', {
         side: merged.size > 0 ? tx('tradeCalc.long') : tx('tradeCalc.short'),
         size: btc(mergedSize),
-        price: f.price(merged.entry),
+        price: f.tradePrice(merged.entry),
       }),
     ]);
   if (sl && merged) {
@@ -505,7 +505,7 @@ export function prepareEntry(i: EntryInput): Refusal | EntryOrder {
         tx('tradeCalc.priceOnTheWhole', { price: wirePriceText(slWire!), size: btc(mergedSize), result: signedUsd(result) }),
       ),
     ]);
-    if (oldSl) rows.push([tx('tradeCalc.replaces'), tx('tradeCalc.theCurrentStopAt', { price: f.price(oldSl.price) })]);
+    if (oldSl) rows.push([tx('tradeCalc.replaces'), tx('tradeCalc.theCurrentStopAt', { price: f.tradePrice(oldSl.price) })]);
   } else if (sl)
     rows.push([
       tx('tradeCalc.stopLoss'),
@@ -518,7 +518,7 @@ export function prepareEntry(i: EntryInput): Refusal | EntryOrder {
       tx('tradeCalc.takeProfit'),
       tx('tradeCalc.priceReduceOnlyLimit', { price: wirePriceText(tpWire!), result: signedUsd(mergedResult(tp)) }),
     ]);
-    if (oldTp) rows.push([tx('tradeCalc.moves'), tx('tradeCalc.theCurrentLimitTp', { price: f.price(oldTp.price) })]);
+    if (oldTp) rows.push([tx('tradeCalc.moves'), tx('tradeCalc.theCurrentLimitTp', { price: f.tradePrice(oldTp.price) })]);
   } else if (tp)
     rows.push([
       tx('tradeCalc.takeProfit'),
@@ -607,8 +607,8 @@ export function farPriceConfirmation(
     title: tx('tradeCalc.coinPriceVeryFar', { coin, gap: gapText(gap) }),
     rows: [
       assetRow(coin),
-      [tx('tradeCalc.limitPrice'), priceText ?? f.price(price)],
-      [tx('tradeCalc.currentPrice'), f.price(mid!)],
+      [tx('tradeCalc.limitPrice'), priceText ?? f.tradePrice(price)],
+      [tx('tradeCalc.currentPrice'), f.tradePrice(mid!)],
       [tx('tradeCalc.gap'), tx(gap > 0 ? 'tradeCalc.gapAboveTheCurrent' : 'tradeCalc.gapBelowTheCurrent', { gap: gapText(gap) })],
     ],
     warn: crossing
@@ -745,10 +745,10 @@ export function moveConfirmation(
     title: tx('tradeCalc.moveLabelCoin', { label: o.label, coin }),
     rows: [
       assetRow(coin),
-      [tx('tradeCalc.from'), `${f.price(o.price)}${from !== null ? ` (${signedUsd(from)})` : ''}`],
+      [tx('tradeCalc.from'), `${f.tradePrice(o.price)}${from !== null ? ` (${signedUsd(from)})` : ''}`],
       [
         tx('tradeCalc.to'),
-        to !== null ? tx('tradeCalc.pricePnlExcludingFees', { price: f.price(price), pnl: signedUsd(to) }) : f.price(price),
+        to !== null ? tx('tradeCalc.pricePnlExcludingFees', { price: f.tradePrice(price), pnl: signedUsd(to) }) : f.tradePrice(price),
       ],
       // Ordre limite lâché de l'autre côté du marché (30/11/2026) : montant réel, au prix de valorisation.
       [
@@ -780,7 +780,7 @@ export function cancelConfirmation(
   if (children.length) {
     rows.push([
       tx('tradeCalc.alsoCancels'),
-      children.map(c => tx('tradeCalc.labelPendingAtPrice', { label: c.label, price: f.price(c.price) })).join(', '),
+      children.map(c => tx('tradeCalc.labelPendingAtPrice', { label: c.label, price: f.tradePrice(c.price) })).join(', '),
     ]);
     warn.push(tx('tradeCalc.theTpSlAttached'));
   }
@@ -796,15 +796,15 @@ export function cancelConfirmation(
           })
         : tx('tradeCalc.none'),
     ]);
-    rows.push([tx('tradeCalc.activeStopOnThe'), activeSl ? f.price(activeSl.price) : tx('tradeCalc.none2')]);
+    rows.push([tx('tradeCalc.activeStopOnThe'), activeSl ? f.tradePrice(activeSl.price) : tx('tradeCalc.none2')]);
     const sl = children.find(c => c.kind === 'sl');
     if (position && !activeSl)
       warn.push(
-        sl ? tx('tradeCalc.warningTheRemainingPosition', { price: f.price(sl.price) }) : tx('tradeCalc.warningTheRemainingPosition2'),
+        sl ? tx('tradeCalc.warningTheRemainingPosition', { price: f.tradePrice(sl.price) }) : tx('tradeCalc.warningTheRemainingPosition2'),
       );
   }
   return {
-    title: tx('tradeCalc.cancelLabelCoinAt', { label: o.label, coin, price: f.price(o.price) }),
+    title: tx('tradeCalc.cancelLabelCoinAt', { label: o.label, coin, price: f.tradePrice(o.price) }),
     rows,
     warn: warn.join(' '),
     tone: 'flat',
@@ -955,7 +955,7 @@ export function protectConfirmation(i: ProtectInput): Refusal | Confirmation {
   const existing = tpsl === 'tp' ? split.full : i.currentSl;
   const beyondLiq = tpsl === 'sl' && p.liquidation !== null && (long ? price <= p.liquidation : price >= p.liquidation);
   return {
-    title: tx(tpsl === 'tp' ? 'tradeCalc.takeProfitCoinAt' : 'tradeCalc.stopLossCoinAt', { coin, price: f.price(price) }),
+    title: tx(tpsl === 'tp' ? 'tradeCalc.takeProfitCoinAt' : 'tradeCalc.stopLossCoinAt', { coin, price: f.tradePrice(price) }),
     rows: [
       assetRow(coin),
       [
@@ -964,7 +964,7 @@ export function protectConfirmation(i: ProtectInput): Refusal | Confirmation {
           side: long ? tx('tradeCalc.long') : tx('tradeCalc.short'),
           size: btc(Math.abs(p.size)),
           value: usd(Math.abs(p.size) * p.entry),
-          price: f.price(p.entry),
+          price: f.tradePrice(p.entry),
         }),
       ],
       tpsl === 'tp'
@@ -972,20 +972,20 @@ export function protectConfirmation(i: ProtectInput): Refusal | Confirmation {
             tx('tradeCalc.order'),
             split.partialSize > 0
               ? tx('tradeCalc.limitAtPriceReduce', {
-                  price: f.price(price),
+                  price: f.tradePrice(price),
                   size: btc(size),
                   value: usd(size * price),
                   partial: btc(split.partialSize),
                 })
-              : tx('tradeCalc.limitAtPriceReduce2', { price: f.price(price), size: btc(size), value: usd(size * price) }),
+              : tx('tradeCalc.limitAtPriceReduce2', { price: f.tradePrice(price), size: btc(size), value: usd(size * price) }),
           ]
-        : [tx('tradeCalc.trigger'), tx('tradeCalc.priceHyperliquidMarkPrice', { price: f.price(price) })],
+        : [tx('tradeCalc.trigger'), tx('tradeCalc.priceHyperliquidMarkPrice', { price: f.tradePrice(price) })],
       [tx('tradeCalc.estimatedResult'), tx('tradeCalc.resultExcludingFees', { result: signedUsd(result) })],
       ...(existing
         ? [
             [
               tpsl === 'tp' ? tx('tradeCalc.moves') : tx('tradeCalc.replaces'),
-              tx('tradeCalc.labelAtPrice', { label: existing.label, price: f.price(existing.price) }),
+              tx('tradeCalc.labelAtPrice', { label: existing.label, price: f.tradePrice(existing.price) }),
             ] as Row,
           ]
         : []),
@@ -1031,7 +1031,7 @@ export function partialTpConfirmation(i: PartialTpInput): Refusal | (Confirmatio
   const left = Math.floor((room - size) * k + 1e-6) / k;
   return {
     size,
-    title: tx('tradeCalc.partialTpPctCoin', { pct: Math.round(share * 100), coin, price: f.price(price) }),
+    title: tx('tradeCalc.partialTpPctCoin', { pct: Math.round(share * 100), coin, price: f.tradePrice(price) }),
     rows: [
       assetRow(coin),
       [
@@ -1039,13 +1039,13 @@ export function partialTpConfirmation(i: PartialTpInput): Refusal | (Confirmatio
         tx('tradeCalc.sideSizeEntryPrice', {
           side: long ? tx('tradeCalc.long') : tx('tradeCalc.short'),
           size: btc(pos),
-          price: f.price(p.entry),
+          price: f.tradePrice(p.entry),
         }),
       ],
       [
         tx('tradeCalc.order'),
         tx(size < pos * share - 1 / k ? 'tradeCalc.limitAtPriceReduce4' : 'tradeCalc.limitAtPriceReduce3', {
-          price: f.price(price),
+          price: f.tradePrice(price),
           size: btc(size),
           value: usd(size * price),
         }),
@@ -1060,8 +1060,8 @@ export function partialTpConfirmation(i: PartialTpInput): Refusal | (Confirmatio
             [
               tx('tradeCalc.fullTp'),
               left * full.price >= MIN_NOTIONAL
-                ? tx('tradeCalc.atPriceReducedFrom', { price: f.price(full.price), from: btc(full.size), to: btc(left) })
-                : tx('tradeCalc.atPriceCanceledNothing', { price: f.price(full.price) }),
+                ? tx('tradeCalc.atPriceReducedFrom', { price: f.tradePrice(full.price), from: btc(full.size), to: btc(left) })
+                : tx('tradeCalc.atPriceCanceledNothing', { price: f.tradePrice(full.price) }),
             ] as Row,
           ]
         : left > 0
@@ -1091,10 +1091,10 @@ export function scaleConfirmation(
     title: tx('tradeCalc.scaleTitle', { side: buy ? tx('tradeCalc.buySide') : tx('tradeCalc.sellSide'), coin: coin, count: slices.length }),
     rows: [
       assetRow(coin),
-      ['Plage', `${f.price(slices[0].price)} → ${f.price(slices[slices.length - 1].price)}`],
+      ['Plage', `${f.tradePrice(slices[0].price)} → ${f.tradePrice(slices[slices.length - 1].price)}`],
       ['Ordres', `${slices.length} limites post-only (${distLabel(dist)})`],
       ['Total', `${usd(total)} · ${btc(size)}`],
-      [tx('tradeCalc.averagePrice'), f.price(total / size)],
+      [tx('tradeCalc.averagePrice'), f.tradePrice(total / size)],
       ['Levier', tx('tradeCalc.currentLeverage')],
     ],
     warn: tx('tradeCalc.scaleWarning'),

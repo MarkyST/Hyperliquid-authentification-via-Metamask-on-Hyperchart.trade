@@ -19,5 +19,8 @@ export const TRASH_ICON = html`<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" />`;
 export const BARE_ICON = html`<rect x="3.5" y="5" width="17" height="14" rx="2" /><path d="M7 15l3-4 3 2 4-5" /><path d="M3 3l18 18" />`;
 export const HL_ICON = html`<path d="M3 8h12M3 14h8" /><path d="M3 20h5" stroke-dasharray="2 2" /><path d="M14 13l7 7M21 13l-7 7" />`;
 export const FOLD_ICON = html`<path d="M7 10l5 5 5-5" />`;
+/** Cadenas fermé (tracé verrouillé) et ouvert (déverrouillé) : barre flottante et menu contextuel. */
+export const LOCK_ICON = html`<rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" />`;
+export const UNLOCK_ICON = html`<rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 7.6-1.7" />`;
 /** Partage d'une carte P&L (cadre d'image et flèche sortante), boutons du panneau des positions et de la vue Compte. */
 export const SHARE_ICON = html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4" /><path d="M7 11H5.5A1.5 1.5 0 0 0 4 12.5v6A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5v-6a1.5 1.5 0 0 0-1.5-1.5H17" /></svg>`;

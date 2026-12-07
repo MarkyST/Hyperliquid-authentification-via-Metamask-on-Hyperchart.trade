@@ -1,3 +1,4 @@
+import { activeTradingDigits, getActiveTradeChart } from './active-trade-chart';
 import { asset, hlTradingCoin } from './asset';
 import { getLocale, intlLocale } from './i18n';
 const NBSP = ' ';
@@ -19,6 +20,10 @@ const pctSep = () => (getLocale() === 'fr' ? NBSP : '');
 
 /** Prix, avec les décimales de l'actif affiché (une pour le BTC). */
 export const price = (v: number) => fixed(asset.digits).format(v);
+/** Prix formaté avec un nombre de décimales précis. */
+export const priceAt = (v: number, digits: number) => fixed(digits).format(v);
+/** Prix, avec les décimales du graphique de trading actif (principal ou secondaire sélectionné). */
+export const tradePrice = (v: number) => fixed(activeTradingDigits()).format(v);
 /** Plus petit écart de prix affiché. */
 export const tick = () => 10 ** -asset.digits;
 /**
@@ -26,9 +31,16 @@ export const tick = () => 10 ** -asset.digits;
  * pour les autres actifs (0,1 pour l'ETH, 0,00001 pour le DOGE).
  */
 export const priceStep = () => 10 ** (1 - asset.digits);
+/** Pas de prix « rond » pour le graphique de trading actif. */
+export const tradePriceStep = () => 10 ** (1 - activeTradingDigits());
 /** Arrondi au pas de saisie. */
 export const roundStep = (v: number) => {
   const k = 10 ** (asset.digits - 1);
+  return Math.round(v * k) / k;
+};
+/** Arrondi au pas de saisie pour le graphique de trading actif. */
+export const tradeRoundStep = (v: number) => {
+  const k = 10 ** (activeTradingDigits() - 1);
   return Math.round(v * k) / k;
 };
 /** Arrondi au plus petit écart affiché. */
@@ -62,6 +74,11 @@ export const signedUsdc = (v: number) => `${v >= 0 ? '+' : '−'}${usdc(Math.abs
 /** Quantité de l'actif affiché, aux décimales de taille d'Hyperliquid (« 0,01 BTC »). */
 export const coinQty = (v: number) =>
   `${v.toLocaleString(intlLocale(), { maximumFractionDigits: asset.szDecimals })} ${hlTradingCoin() ?? asset.base}`;
+/** Quantité de l'actif du graphique de trading actif (principal ou secondaire sélectionné). */
+export const tradeCoinQty = (v: number, szDecimals?: number) => {
+  const active = getActiveTradeChart();
+  return `${v.toLocaleString(intlLocale(), { maximumFractionDigits: szDecimals ?? active.szDecimals ?? asset.szDecimals })} ${active.hlCoin ?? active.base}`;
+};
 /**
  * Montant en dollars du backtest (compte fictif) : « 1 234,5 $ » en français, « $1,234.5 » en anglais ; centimes
  * sous 1 000, dollar entier au-delà.

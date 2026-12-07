@@ -13,7 +13,9 @@
 import type { TradeLine } from './chart';
 import * as f from './format';
 import { t } from './i18n';
-import { exitPnl, type HlOrder, type HlState } from './hyperliquid';
+// Sans passer par hyperliquid.ts (viem, SDK) : `mini-chart` importe ce module au démarrage (audit H-05 du 06/12/2026).
+import { exitPnl } from './hl-pnl';
+import type { HlOrder, HlState } from './hl-types';
 import { signedUsdc as signedUsd, usdc as usd } from './format';
 
 // ───────────── Confirmation ─────────────
@@ -209,7 +211,9 @@ export function tradeLines(
     for (const o of s.orders) {
       const color = o.kind === 'tp' ? up : o.kind === 'sl' ? down : blue;
       const preview =
-        exitResult(s, o) === null ? undefined : (at: number) => `${pre}${o.label} ${signedUsd(exitResult(s, o, at)!)} · ${f.price(at)}`;
+        exitResult(s, o) === null
+          ? undefined
+          : (at: number) => `${pre}${o.label} ${signedUsd(exitResult(s, o, at)!)} · ${f.tradePrice(at)}`;
       out.push({
         id: `${k}:o:${o.oid}`,
         coin,
@@ -232,6 +236,91 @@ export function tradeLines(
           dashed: true,
           draggable: false,
         });
+    }
+  });
+  return out;
+}
+
+/**
+ * Normalise un identifiant d'actif pour comparer un graphique secondaire (ex. « HYPE », « xyz:XYZ100 »,
+ * « BINANCE:BTCUSDT ») avec un actif Hyperliquid.
+ */
+function sameTradeCoin(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  return a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
+/**
+ * Lignes de la position et des ordres ouverts d'un actif quelconque (graphique principal ou secondaire en
+ * multi-graphiques). Lit la position dans `s.position` (si c'est l'actif actuellement suivi par le compte) ou dans
+ * `s.positions`, et les ordres dans `s.orders` ou `s.otherOrders`.
+ * Lorsque `coin` correspond à l'actif suivi par le compte (`isMain`), les ordres sont déplaçables (`draggable: s.trading`)
+ * et portent leur identifiant de compte (`${k}:o:${o.oid}`) ainsi que l'aperçu de P&L en direct.
+ */
+export function tradeLinesForCoin(
+  accounts: readonly { state: HlState; coin: string }[],
+  coin: string,
+  colors: LineColors,
+  prefix: (k: number) => string,
+): TradeLine[] {
+  const out: TradeLine[] = [];
+  if (!coin) return out;
+  const { up, down, blue } = colors;
+  accounts.forEach((hl, k) => {
+    const s = hl.state;
+    if (!s.address) return;
+    const pre = prefix(k);
+    const isMain = sameTradeCoin(hl.coin, coin);
+    const lineCoin = isMain ? hl.coin : coin;
+    const p = isMain ? s.position : (s.positions.find(x => sameTradeCoin(x.coin, coin)) ?? null);
+    const orders = isMain ? s.orders : s.otherOrders.filter(o => sameTradeCoin(o.coin, coin));
+    const ctx = { position: p };
+    if (p) {
+      out.push({
+        id: isMain ? `${k}:entry` : `${k}:entry:${coin}`,
+        coin: lineCoin,
+        price: p.entry,
+        color: p.size > 0 ? up : down,
+        title: `${pre}${p.size > 0 ? t('tradeSwitch.long') : t('tradeSwitch.short')} ${usd(Math.abs(p.value))} · ${signedUsd(p.pnl)}`,
+      });
+      if (p.liquidation !== null && p.liquidation > 0) {
+        out.push({
+          id: isMain ? `${k}:liq` : `${k}:liq:${coin}`,
+          coin: lineCoin,
+          price: p.liquidation,
+          color: down,
+          title: `${pre}${t('tradeSwitch.liquidation')}`,
+          dashed: true,
+        });
+      }
+    }
+    for (const o of orders) {
+      const color = o.kind === 'tp' ? up : o.kind === 'sl' ? down : blue;
+      const preview =
+        isMain && exitResult(ctx, o) !== null
+          ? (at: number) => `${pre}${o.label} ${signedUsd(exitResult(ctx, o, at)!)} · ${f.tradePrice(at)}`
+          : undefined;
+      out.push({
+        id: isMain ? `${k}:o:${o.oid}` : `${k}:o:${coin}:${o.oid}`,
+        coin: lineCoin,
+        price: o.price,
+        color,
+        title: `${pre}${orderTitle(ctx, o)}`,
+        dashed: o.kind !== 'limit',
+        draggable: isMain && s.trading,
+        preview,
+      });
+      for (const c of o.children ?? []) {
+        out.push({
+          id: isMain ? `${k}:c:${c.oid}` : `${k}:c:${coin}:${c.oid}`,
+          coin: lineCoin,
+          price: c.price,
+          color: c.kind === 'tp' ? up : down,
+          title: `${pre}${t('tradeSwitch.labelPendingActiveOnce', { label: c.label })}`,
+          dashed: true,
+          draggable: false,
+        });
+      }
     }
   });
   return out;

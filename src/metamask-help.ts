@@ -5,7 +5,7 @@
  */
 import { html, type SafeHtml } from './safe-html';
 import { SITE } from './theme';
-import { isMobileWalletEnv, metamaskDeepLink, provider } from './hl-metamask';
+import { isMobileWalletEnv, metamaskDeepLink, provider } from './wallet-provider';
 import { t } from './i18n';
 
 const metamaskHelp = (): string => t('metamaskHelp.connectingMetamaskOnlyGives');

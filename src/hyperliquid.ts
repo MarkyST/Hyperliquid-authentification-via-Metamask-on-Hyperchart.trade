@@ -2,7 +2,8 @@ import { ExchangeClient, HttpTransport, InfoClient, SubscriptionClient, WebSocke
 import { formatSize } from '@nktkas/hyperliquid/utils';
 import { getAddress, type EIP1193Provider } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
-import { assetFallback, hlTradingCoin, asset as shown } from './asset';
+import { activeTradingCoin, getActiveTradeChart } from './active-trade-chart';
+import { assetFallback, asset as shown } from './asset';
 import { DEFAULT_HIP3_DEXS, hip3AssetId, hip3DexOfCoin, isHip3OnlyIsolated } from './hip3-meta';
 import { shortAddr } from './format';
 import { HL_SLOT_KEYS } from './storage-keys';
@@ -246,8 +247,8 @@ export class Hyperliquid {
   /** Agent (adresse, en minuscules) confirmé valable par la liste d'Hyperliquid pendant cette session. */
   private verifiedAgent: string | null = null;
   private asset: Asset | null = null;
-  /** Actif du compte : celui affiché, changé par `setCoin` (changement d'actif sans rechargement). */
-  coin: string = hlTradingCoin(shown) ?? '';
+  /** Actif du compte : celui du graphique actif, changé par `setCoin` (changement d'actif sans rechargement). */
+  coin: string = activeTradingCoin() ?? '';
   /** Incrémenté à chaque `setCoin` : une lecture propre à l'ancien actif arrivée ensuite est ignorée. */
   private coinGen = 0;
   /**
@@ -1391,6 +1392,11 @@ export class Hyperliquid {
     if (this.subs.length) void this.watchAvailable(user);
   }
 
+  /** Vrai quand aucune action de trading ni aucun recalage TP / SL n'est en cours sur ce compte. */
+  get idle(): boolean {
+    return !this.running.size && !this.syncing;
+  }
+
   /**
    * Gèle le compte (début d'un changement d'actif) et attend la fin des actions déjà commencées : une entrée suivie
    * de son TP et de son SL va à son terme sur l'actif pour lequel elle a été confirmée. Aucune nouvelle action ne
@@ -1415,9 +1421,10 @@ export class Hyperliquid {
    * compte, celui de son contrat chargé et celui affiché. Sinon `CoinChangedError`, et rien ne part.
    */
   private guard(coin: string): void {
-    const current = hlTradingCoin(shown);
+    const active = getActiveTradeChart();
+    const current = active.hlCoin;
     if (!current || coin !== this.coin || coin !== current || this.asset?.coin !== coin)
-      throw new CoinChangedError(coin, current ?? shown.coin);
+      throw new CoinChangedError(coin, current ?? active.rawCoin);
   }
 
   /** Nom du verrou de trading du compte, partagé par tous les onglets de cette origine (Web Locks). */
@@ -1701,8 +1708,10 @@ export class Hyperliquid {
       this.retryAsset();
       throw new Error(t('hyperliquid.contractCoinIsBeing', { coin: this.coin }));
     }
-    if (assetFallback) throw new Error(t('hyperliquid.fallbackAsset', { wanted: assetFallback, coin: shown.coin }));
-    if (!hlTradingCoin(shown)) throw new Error(t('hyperliquid.analysisOnly', { name: shown.name }));
+    const active = getActiveTradeChart();
+    if (active.slot === 'main' && assetFallback)
+      throw new Error(t('hyperliquid.fallbackAsset', { wanted: assetFallback, coin: shown.coin }));
+    if (!active.hlCoin) throw new Error(t('hyperliquid.analysisOnly', { name: active.label }));
     this.guard(coin);
     return { ex: this.exchange, asset: this.asset };
   }

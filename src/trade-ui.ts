@@ -19,15 +19,24 @@ import {
 import { pctToUsdc, powerPct } from './ticket';
 import * as calc from './trade-calc';
 import type { Ticket } from './trade-calc';
+import { activeTradingCoin, getActiveTradeChart, onActiveTradeChart } from './active-trade-chart';
 import { asset, hlTradingCoin, openCoin } from './asset';
 import { hip3DexLabel, hip3DexOfCoin } from './hip3-meta';
 import { connectButton, RISK_ACK_KEY, riskNotice } from './metamask-help';
 import { renderPositions } from './ui/positions-panel';
 import { SHARE_ICON } from './ui/icons';
-import { createConfirm, exitResult, TradeGate, tpShare, tradeLines } from './trade-switch';
+import { createConfirm, exitResult, TradeGate, tpShare, tradeLinesForCoin } from './trade-switch';
+import { publishTradeSnapshot } from './trade-lines-bus';
 import { onTradingLogout, revokeBeforeLogout, setBeforeLogout } from './trade-logout';
 import { onSync, syncInfo } from './sync';
-import { coinQty as btc, priceStep, roundStep, shortAddr, signedUsdc as signedUsd, usdc as usd } from './format';
+import {
+  tradeCoinQty as btc,
+  tradePriceStep as priceStep,
+  tradeRoundStep as roundStep,
+  shortAddr,
+  signedUsdc as signedUsd,
+  usdc as usd,
+} from './format';
 import * as desk from './scale-orders';
 import * as oc from './one-click';
 import { HL_TESTNET, netKey } from './hl-network';
@@ -65,7 +74,10 @@ const ACTIVE_KEY = 'strate:hl-active';
 /** Taille maximale par ordre (USDC) fixée par l'utilisateur dans la carte, propre à cet appareil (23/11/2026). */
 const MAX_ORDER_KEY = 'strate:hl-max-order';
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const css = (name: string) =>
+  typeof getComputedStyle === 'function' && typeof document !== 'undefined'
+    ? getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+    : '';
 /** Sens d'une exécution, tel que publié par Hyperliquid, en français. */
 const DIRS: Record<string, string> = {
   'Open Long': tx('tradeUi.openLong'),
@@ -105,14 +117,14 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
   let ticket: Ticket = { ...calc.DEFAULT_TICKET };
   try {
     // Audit ARC-05 : la quantité enregistrée n'est reprise que pour le même actif (clé commune à tous les actifs).
-    ticket = calc.restoreTicket(localStorage.getItem(TICKET_KEY), Infinity, hlTradingCoin() ?? asset.coin);
+    ticket = calc.restoreTicket(localStorage.getItem(TICKET_KEY), Infinity, activeTradingCoin() ?? getActiveTradeChart().rawCoin);
   } catch {
     /* stockage inaccessible : réglages par défaut */
   }
   const saveTicket = () => {
     try {
       const { usdc, qty, leverage, cross, side, type, unit, tpsl, riskPct } = ticket;
-      const coin = hlTradingCoin() ?? asset.coin;
+      const coin = activeTradingCoin() ?? getActiveTradeChart().rawCoin;
       localStorage.setItem(TICKET_KEY, JSON.stringify({ coin, usdc, qty, leverage, cross, side, type, unit, tpsl, riskPct }));
     } catch {
       /* rien */
@@ -232,9 +244,10 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
    * compte, confirmation) : sinon l'action s'arrête là, avec un mot, et rien ne part.
    */
   function stillOn(hl: Hyperliquid, coin: string): boolean {
-    const hlCoin = hlTradingCoin();
+    const activeChart = getActiveTradeChart();
+    const hlCoin = activeChart.hlCoin;
     if (!hlCoin) {
-      toast(tx('tradeUi.tradingBlocked'), tx('tradeUi.analysisOnlyToast', { name: asset.name, base: asset.base }));
+      toast(tx('tradeUi.tradingBlocked'), tx('tradeUi.analysisOnlyToast', { name: activeChart.label, base: activeChart.base }));
       return false;
     }
     if (coin === hlCoin && hl.coin === coin && !gate.frozen) return true;
@@ -482,11 +495,11 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
     const far = o.kind === 'limit' ? calc.farPriceConfirmation(coin, o.buy, price, hl.state.mid) : null;
     if (ok && far && stillOn(hl, coin)) ok = await confirm(hl, far);
     if (ok && skip)
-      toast(tx('tradeUi.quickMove', { prefix: prefix(hl) }), tx('tradeUi.quickMoveQueued', { label: o.label, price: f.price(price) }));
+      toast(tx('tradeUi.quickMove', { prefix: prefix(hl) }), tx('tradeUi.quickMoveQueued', { label: o.label, price: f.tradePrice(price) }));
     if (ok && stillOn(hl, coin))
       await run(hl, tx('tradeUi.move'), async () => {
         await hl.move(coin, o, price);
-        return tx('tradeUi.labelAtPrice', { label: o.label, price: f.price(price) });
+        return tx('tradeUi.labelAtPrice', { label: o.label, price: f.tradePrice(price) });
       });
   }
 
@@ -580,7 +593,7 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
   /** Lignes de prévisualisation de l'échelle (MAJ-0021) : pointillés, non glissables, liées à aucun ordre. */
   function scaleLines(): TradeLine[] {
     const hl = cur();
-    const coin = hlTradingCoin();
+    const coin = activeTradingCoin();
     if (deskMode !== 'scale' || !hl.state.trading || !coin) return [];
     const r = desk.scaleSlices(scaleInput(hl));
     if ('problem' in r) return [];
@@ -602,18 +615,22 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
     const o = hl?.state.orders.find(x => `o:${x.oid}` === key);
     return hl && o ? { hl, o } : null;
   }
-  chart.onTradeDrop = (line: TradeLine, price: number) => {
+  const onTradeDrop = (line: TradeLine, price: number) => {
     const hit = lineOrder(line);
     // La ligne porte l'actif pour lequel elle a été tracée : un glissement commencé avant une bascule est refusé.
     if (hit) void moveOrder(hit.hl, line.coin ?? '', hit.o, roundStep(price), oneClick);
   };
+  chart.onTradeDrop = onTradeDrop;
 
   // ───────────── Rendu ─────────────
 
-  /** Lignes de la position et des ordres de chaque compte suivi (`tradeLines`, trade-switch.ts). */
-  function lines(): TradeLine[] {
-    if (!hlTradingCoin()) return [];
-    return tradeLines(accounts, { up: css('--up'), down: css('--down'), blue: css('--blue') }, k => (multi() ? `C${k + 1} · ` : ''));
+  /** Lignes de la position et des ordres du graphique principal (toujours son propre actif). */
+  function mainLines(): TradeLine[] {
+    const mainCoin = hlTradingCoin();
+    if (!mainCoin) return [];
+    return tradeLinesForCoin(accounts, mainCoin, { up: css('--up'), down: css('--down'), blue: css('--blue') }, k =>
+      multi() ? `C${k + 1} · ` : '',
+    );
   }
 
   /** Onglets des comptes, dès qu'un compte est suivi : le second se connecte depuis son onglet. */
@@ -629,9 +646,17 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
     })}</div>`;
   }
 
-  /** Pastille du titre de la carte Hyperliquid : résultat latent des positions ouvertes, visible même carte repliée. */
+  /** Pastille du titre de la carte Hyperliquid : actif ciblé + résultat latent des positions ouvertes, visibles même carte repliée. */
   const badge = document.getElementById('tab-trade-badge');
+  const titleCoin = document.getElementById('hl-title-coin');
   function renderBadge(): void {
+    if (titleCoin) {
+      const activeChart = getActiveTradeChart();
+      const sym = activeChart.hlCoin ?? '';
+      titleCoin.hidden = !sym;
+      if (titleCoin.textContent !== sym) titleCoin.textContent = sym;
+      titleCoin.dataset.secondary = String(activeChart.slot !== 'main');
+    }
     if (!badge) return;
     const open = accounts.map(a => a.state.position).filter((p): p is NonNullable<typeof p> => !!p);
     const pnl = open.reduce((sum, p) => sum + p.pnl, 0);
@@ -646,7 +671,7 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
     const s = hl.state;
     if (!s.address) return renderPositions(null);
     const p = s.position;
-    const hlCoin = hlTradingCoin();
+    const hlCoin = activeTradingCoin();
     renderPositions({
       account: `${prefix(hl)}${shortAddr(s.address)}`,
       trading: Boolean(hlCoin) && s.trading,
@@ -667,6 +692,7 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
    * chaque contrôle de la carte est désactivé, sauf les onglets des comptes.
    */
   function render(): void {
+    if (typeof document === 'undefined') return;
     paint();
     if (!gate.frozen) return;
     for (const x of el.body.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>('button, input, select'))
@@ -675,7 +701,21 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
 
   function paint(): void {
     boundLeverage();
-    chart.setTradeLines([...lines(), ...scaleLines()]);
+    const activeChart = getActiveTradeChart();
+    const scales = scaleLines();
+    chart.setTradeLines(activeChart.slot === 'main' ? [...mainLines(), ...scales] : mainLines());
+    if (typeof getComputedStyle === 'function') {
+      publishTradeSnapshot({
+        accounts,
+        colors: { up: css('--up'), down: css('--down'), blue: css('--blue') },
+        prefix: k => (multi() ? `C${k + 1} · ` : ''),
+        hidden: chart.tradeHidden,
+        activeSlot: activeChart.slot,
+        scaleLines: scales,
+        onDrop: onTradeDrop,
+        menu: buildMenu,
+      });
+    }
     renderBadge();
     renderPanel();
     // Saisie en cours dans la carte : elle n'est pas redessinée (le champ perdrait le curseur), elle le sera au
@@ -690,13 +730,13 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
       for (const d of el.body.querySelectorAll('details')) if (opened.has(d.querySelector('summary')?.textContent ?? '')) d.open = true;
     });
     const tabs = tabsHtml();
-    const hlCoin = hlTradingCoin();
+    const hlCoin = activeChart.hlCoin;
     if (!hlCoin) {
-      if (asset.single?.dex) {
+      if (activeChart.isHip3) {
         setHtml(
           el.body,
           html`${tabs}
-            <p class="note"><b>${asset.name}</b> — ${tx('tradeUi.hip3AnalysisOnly')}</p>`,
+            <p class="note"><b>${activeChart.label}</b> — ${tx('tradeUi.hip3AnalysisOnly')}</p>`,
         );
         return;
       }
@@ -704,11 +744,9 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
         el.body,
         html`${tabs}
           <p class="note">
-            <b>${asset.name}</b>${tx('tradeUi.analysisOnlyIntro')}<b>Hyperliquid</b>${tx('tradeUi.analysisOnlyLink')}<b>${tx('tradeUi.aggregatedChart')}</b>.
+            <b>${activeChart.label}</b>${tx('tradeUi.analysisOnlyIntro')}<b>Hyperliquid</b>${tx('tradeUi.analysisOnlyLink')}<b>${tx('tradeUi.aggregatedChart')}</b>.
           </p>
-          <div class="hl-acts">
-            <button type="button" class="primary" data-act="open-agg">${tx('tradeUi.openAggregated', { coin: asset.base })}</button>
-          </div>`,
+          ${activeChart.slot === 'main' ? html`<div class="hl-acts"><button type="button" class="primary" data-act="open-agg">${tx('tradeUi.openAggregated', { coin: activeChart.base })}</button></div>` : ''}`,
       );
       return;
     }
@@ -734,10 +772,10 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
       ? html`<div class="hl-pos" data-side="${p.size > 0 ? 'up' : 'down'}">
           <div><strong>${p.size > 0 ? tx('tradeUi.long') : tx('tradeUi.short')} ${usd(Math.abs(p.value))}</strong><span class="hl-pos-meta">${p.leverage}× ${p.cross ? tx('tradeUi.cross') : tx('tradeUi.isolated')}<button type="button" class="hl-share" data-pnl-card="${hl.coin}" aria-label="${tx('tradeUi.createAPL')}" title="${tx('tradeUi.pLCard')}">${SHARE_ICON}</button></span></div>
           <dl class="facts">
-            <div><dt>${tx('tradeUi.entry')}</dt><dd>${f.price(p.entry)}</dd></div>
-            <div><dt>${tx('tradeUi.hyperliquidPrice')}</dt><dd>${s.mid ? f.price(s.mid) : '—'}</dd></div>
+            <div><dt>${tx('tradeUi.entry')}</dt><dd>${f.tradePrice(p.entry)}</dd></div>
+            <div><dt>${tx('tradeUi.hyperliquidPrice')}</dt><dd>${s.mid ? f.tradePrice(s.mid) : '—'}</dd></div>
             <div><dt>${tx('tradeUi.unrealizedPnl')}</dt><dd class="${p.pnl >= 0 ? 'up' : 'down'}">${signedUsd(p.pnl)} <small>${tx('tradeUi.value', { value: f.signed(p.roe * 100, 1) })}</small></dd></div>
-            <div><dt>${tx('tradeUi.liquidation')}</dt><dd>${p.liquidation ? f.price(p.liquidation) : '—'}</dd></div>
+            <div><dt>${tx('tradeUi.liquidation')}</dt><dd>${p.liquidation ? f.tradePrice(p.liquidation) : '—'}</dd></div>
           </dl>
           ${s.trading ? html`<div class="hl-acts small"><button type="button" data-close="0.25" data-coin="${hl.coin}">${tx('tradeUi.close25')}</button><button type="button" data-close="0.5" data-coin="${hl.coin}">${tx('tradeUi.50')}</button><button type="button" data-close="1" data-coin="${hl.coin}" class="danger">${tx('tradeUi.closeAll')}</button></div>${hl.triggerPrice() && !checkTrigger(p.size > 0, 'sl', p.entry, hl.triggerPrice()!) ? html`<div class="hl-acts small"><button type="button" data-act="breakeven" data-coin="${hl.coin}" title="${tx('tradeUi.stopLossAtThe')}">${tx('tradeUi.breakevenStop')}</button></div>` : ''}` : ''}
         </div>`
@@ -752,6 +790,11 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
     const hip3Tag = hip3Dex
       ? html`<p class="hl-hip3-badge">${hip3DexLabel(hip3Dex)} · HIP-3${s.onlyIsolated ? ` · ${tx('tradeUi.isolatedOnly')}` : ''}</p>`
       : '';
+    const activeAssetHtml = html`<div class="hl-active-asset" data-secondary="${String(activeChart.slot !== 'main')}">
+      <span class="hl-active-asset-sym">${hlCoin}</span>
+      ${activeChart.slot !== 'main' ? html`<span class="hl-active-asset-slot">${tx('layoutDialog.chart', { n: Number(activeChart.slot) + 1 })}</span>` : ''}
+      <span class="hl-active-asset-px">${s.mid ? f.tradePrice(s.mid) : '—'}</span>
+    </div>`;
     const ticketHtml = s.trading
       ? deskMode === 'scale'
         ? html`<div class="hl-ticket tk-scale" data-side="${buySide ? 'up' : 'down'}">${hip3Tag}${deskSeg}${sideSeg}
@@ -764,7 +807,7 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
           <div class="tk-field"><span>${tx('tradeUi.distribution')}</span><select name="scDist"><option value="linear"${scale.dist === 'linear' ? ' selected' : ''}>${tx('tradeUi.evenDistribution')}</option><option value="low"${scale.dist === 'low' ? ' selected' : ''}>${tx('tradeUi.largerLow')}</option><option value="high"${scale.dist === 'high' ? ' selected' : ''}>${tx('tradeUi.largerHigh')}</option></select></div>
           <p class="note">${tx('tradeUi.scaleHelp')}</p>
           <div class="hl-acts small"><button type="button" data-act="scale-clear">${tx('tradeUi.clearRange')}</button></div>
-          <button type="button" class="tk-submit ${buySide ? 'buy' : 'sell'}" data-act="scale-submit"${blocked ? ' disabled' : ''}>${buySide ? tx('tradeUi.placeScaleBuy') : tx('tradeUi.placeScaleSell')}</button>
+          <button type="button" class="tk-submit ${buySide ? 'buy' : 'sell'}" data-act="scale-submit"${blocked ? ' disabled' : ''}>${buySide ? tx('tradeUi.placeScaleBuy') : tx('tradeUi.placeScaleSell')} · ${hlCoin}</button>
         </div>`
         : deskMode === 'twap'
           ? html`<div class="hl-ticket tk-twap" data-side="${buySide ? 'up' : 'down'}">${hip3Tag}${deskSeg}${sideSeg}
@@ -775,7 +818,7 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
             <label><input type="checkbox" name="twRand"${twapForm.randomize ? ' checked' : ''} /> Randomize</label>
           </div>
           <p class="note">${tx('tradeUi.twapHelp')}</p>
-          <button type="button" class="tk-submit ${buySide ? 'buy' : 'sell'}" data-act="twap-submit"${blocked ? ' disabled' : ''}>${tx('tradeUi.launchTwap')}</button>
+          <button type="button" class="tk-submit ${buySide ? 'buy' : 'sell'}" data-act="twap-submit"${blocked ? ' disabled' : ''}>${tx('tradeUi.launchTwap')} · ${hlCoin}</button>
         </div>`
           : html`<div class="hl-ticket" data-side="${buySide ? 'up' : 'down'}">${hip3Tag}${deskSeg}${sideSeg}
           <div class="tk-seg" role="group" aria-label="${tx('tradeUi.orderTypeLabel')}"><button type="button" data-type="market" aria-pressed="${String(!limitMode)}">${tx('tradeUi.marketLabel')}</button><button type="button" data-type="limit" aria-pressed="${String(limitMode)}">${tx('tradeUi.limitLabel')}</button></div>
@@ -803,7 +846,7 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
               : ''
           }
           ${p ? html`<div class="tk-lev"><span>${tx('tradeUi.leverage')}</span><b>${p.leverage}× ${p.cross ? tx('tradeUi.cross') : tx('tradeUi.isolated')}</b><small>${tx('tradeUi.sameAsThePosition')}</small></div>` : html`<div class="tk-lev"><span>${tx('tradeUi.leverage')}</span><input type="number" name="lev" min="1" max="${s.maxLeverage}" step="1" value="${ticket.leverage}" title="${tx('tradeUi.mouseWheel1')}" />${s.onlyIsolated ? html`<select name="mode" disabled title="${tx('tradeUi.isolatedOnlyHip3')}"><option value="iso" selected>${tx('tradeUi.isolated2')}</option></select><small>${tx('tradeUi.isolatedOnly')}</small>` : html`<select name="mode"><option value="cross"${ticket.cross ? ' selected' : ''}>${tx('tradeUi.cross2')}</option><option value="iso"${ticket.cross ? '' : ' selected'}>${tx('tradeUi.isolated2')}</option></select>`}</div>`}
-          <button type="button" class="tk-submit ${buySide ? 'buy' : 'sell'}" data-act="submit"${busy ? ' disabled' : ''}>${limitMode ? (buySide ? tx('tradeUi.placeLimitBuy') : tx('tradeUi.placeLimitSell')) : buySide ? tx('tradeUi.buyLong2') : tx('tradeUi.sellShort2')}</button>
+          <button type="button" class="tk-submit ${buySide ? 'buy' : 'sell'}" data-act="submit"${busy ? ' disabled' : ''}>${limitMode ? (buySide ? tx('tradeUi.placeLimitBuy') : tx('tradeUi.placeLimitSell')) : buySide ? tx('tradeUi.buyLong2') : tx('tradeUi.sellShort2')} · ${hlCoin}</button>
           <dl class="tk-info tk-sum" data-tk="sum"></dl>
           <details class="more"><summary>${tx('tradeUi.safeguardTitle')}</summary><label class="tk-field"><span>${tx('tradeUi.orderMax')}</span><input type="number" name="maxOrder" min="${calc.MAX_ORDER_FLOOR}" step="10" value="${maxOrder ?? ''}" placeholder="${tx('tradeUi.none')}" title="${tx('tradeUi.aboveMax')}" /><span class="unit">USDC</span></label><label class="tk-check"><input type="checkbox" name="oneClick"${oneClick ? ' checked' : ''} /> ${tx('tradeUi.oneClickLabel')}</label><p class="note">${tx('tradeUi.confirmationSafeguard', { pct: calc.FAR_LIMIT * 100 })}</p></details>
           <details class="more"><summary>${tx('tradeUi.help')}</summary><p class="note">${tx('tradeUi.orderHelp', { coin: hlCoin })}</p></details>
@@ -817,7 +860,7 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
     const ordersHtml = s.orders.length
       ? html`<ul class="hl-orders">${s.orders.map(
           o =>
-            html`<li data-kind="${o.kind}"><strong>${o.label}${tpShare(s, o)}</strong><span>${f.price(o.price)} · ${exitResult(s, o) !== null ? signedUsd(exitResult(s, o)!) : o.position ? tx('tradeUi.position') : usd(o.size * o.price)}</span>${o.children?.length ? html`<small class="hl-pending">${tx('tradeUi.listPendingActiveOnly', { list: o.children.map(c => `${c.label} ${f.price(c.price)}`).join(', ') })}${filledPart(o) > 0 ? ` ${tx('tradeUi.entryAlreadyPartlyFilled')}` : ''}</small>` : ''}${s.trading ? html`<button type="button" data-cancel="${o.oid}" data-coin="${hl.coin}" aria-label="${tx('tradeUi.cancel')}">×</button>` : ''}</li>`,
+            html`<li data-kind="${o.kind}"><strong>${o.label}${tpShare(s, o)}</strong><span>${f.tradePrice(o.price)} · ${exitResult(s, o) !== null ? signedUsd(exitResult(s, o)!) : o.position ? tx('tradeUi.position') : usd(o.size * o.price)}</span>${o.children?.length ? html`<small class="hl-pending">${tx('tradeUi.listPendingActiveOnly', { list: o.children.map(c => `${c.label} ${f.tradePrice(c.price)}`).join(', ') })}${filledPart(o) > 0 ? ` ${tx('tradeUi.entryAlreadyPartlyFilled')}` : ''}</small>` : ''}${s.trading ? html`<button type="button" data-cancel="${o.oid}" data-coin="${hl.coin}" aria-label="${tx('tradeUi.cancel')}">×</button>` : ''}</li>`,
         )}</ul>`
       : '';
     const twaps = s.twapsUser === s.address ? (s.twaps ?? []) : [];
@@ -833,13 +876,14 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
           .reverse()
           .map(
             x =>
-              html`<li data-side="${x.buy ? 'up' : 'down'}"><time>${new Date(x.t * 1000).toLocaleTimeString(intlLocale(), { hour: '2-digit', minute: '2-digit' })}</time> ${dir(x.dir)} ${tx('tradeUi.amountAtPrice', { amount: usd(x.size * x.price), price: f.price(x.price) })}${x.pnl ? ` · ${signedUsd(x.pnl)}` : ''}</li>`,
+              html`<li data-side="${x.buy ? 'up' : 'down'}"><time>${new Date(x.t * 1000).toLocaleTimeString(intlLocale(), { hour: '2-digit', minute: '2-digit' })}</time> ${dir(x.dir)} ${tx('tradeUi.amountAtPrice', { amount: usd(x.size * x.price), price: f.tradePrice(x.price) })}${x.pnl ? ` · ${signedUsd(x.pnl)}` : ''}</li>`,
           )}</ul>`
       : '';
     setHtml(
       el.body,
       html`${tabs}
       <div class="hl-head"><span class="dot" data-live="${String(s.live)}"></span><span>${shortAddr(s.address)}</span><span class="hl-mode">${s.trading ? tx('tradeUi.tradingEnabled') : s.orphanAgent ? tx('tradeUi.readOnlyAgentStill') : tx('tradeUi.readOnly')}</span>${HL_TESTNET ? html`<span class="hl-net">TESTNET</span>` : ''}${oneClick ? html`<span class="hl-oneclick">One-Click</span>` : ''}<button type="button" data-act="forget">${tx('tradeUi.forget')}</button></div>
+      ${activeAssetHtml}
       <dl class="facts">
         <div><dt>${tx('tradeUi.accountValue')}</dt><dd>${s.accountValue === null ? '—' : usd(s.accountValue)}</dd></div>
         <div><dt>${tx('tradeUi.availableForTrading')}</dt><dd>${s.trade ? usd(Math.max(...s.trade.avail)) : s.withdrawable === null ? '—' : usd(s.withdrawable)}</dd></div>
@@ -1197,9 +1241,9 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
     else if (act === 'revoke') void revokeOnly(hl);
     else if (act === 'wallet-continue') hl.confirmWallet();
     else if (act === 'check-pending') void run(hl, tx('tradeUi.pendingOrder'), () => hl.checkPending(), 'account');
-    else if (act === 'submit') void openEntry(hl, hlTradingCoin() ?? '', ticket.side === 'buy');
-    else if (act === 'scale-submit') void submitScale(hl, hlTradingCoin() ?? '');
-    else if (act === 'twap-submit') void submitTwap(hl, hlTradingCoin() ?? '');
+    else if (act === 'submit') void openEntry(hl, activeTradingCoin() ?? '', ticket.side === 'buy');
+    else if (act === 'scale-submit') void submitScale(hl, activeTradingCoin() ?? '');
+    else if (act === 'twap-submit') void submitTwap(hl, activeTradingCoin() ?? '');
     else if (act === 'scale-clear') {
       scale.low = scale.high = null;
       render();
@@ -1376,7 +1420,7 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
       e.preventDefault();
       e.stopImmediatePropagation();
       const hl = cur();
-      const coin = hlTradingCoin();
+      const coin = activeTradingCoin();
       if (!coin) return;
       if (!hl.state.trading) return toast(tx('tradeUi.shortcut'), tx('tradeUi.shortcutDisabled'));
       if (k === 'buy' || k === 'sell') void openEntry(hl, coin, k === 'buy', undefined, true, true);
@@ -1393,6 +1437,199 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
     },
     true,
   );
+  /** Entrées du menu du clic droit au prix visé, pour le compte de l'onglet choisi. */
+  function buildMenu(price: number, line?: TradeLine | null): TradeMenuItem[] {
+    // Actif du graphique actif à l'ouverture du menu : chaque entrée le porte jusqu'à l'envoi (revérifié à chaque étape).
+    const coin = activeTradingCoin();
+    if (!coin) return [];
+    if (gate.frozen)
+      return [
+        {
+          label: tx('tradeUi.assetSwitchInProgress2'),
+          icon: html`<path d="M12 8v4M12 16h.01" />`,
+          disabled: true,
+          run: () => {},
+        },
+      ];
+    // Clic droit sur la ligne d'un ordre : l'annuler, pour le compte qui le porte (pas forcément l'onglet choisi).
+    const hit = line ? lineOrder(line) : null;
+    const cancel: TradeMenuItem[] =
+      hit && hit.hl.state.trading
+        ? [
+            {
+              label: `${prefix(hit.hl)}${tx('tradeUi.cancelLabelAtPrice', { label: hit.o.label, price: f.tradePrice(hit.o.price) })}`,
+              icon: html`<path d="M6 6l12 12M18 6L6 18" />`,
+              danger: true,
+              run: () => void cancelOrder(hit.hl, line?.coin ?? coin, hit.o),
+            },
+          ]
+        : [];
+    const hl = cur();
+    const s = hl.state;
+    const p = roundStep(price);
+    const items: TradeMenuItem[] = [...cancel];
+    if (s.trading) {
+      const pre = prefix(hl);
+      const extra = tpOf() || slOf() ? ` ${tx('tradeUi.ticketTpSl')}` : '';
+      items.push(
+        {
+          label: `${pre}${tx('tradeUi.limitBuyAtPrice', { price: f.tradePrice(p) })}${extra}${oneClick ? ' · One-Click' : ''}`,
+          icon: html`<path d="M12 19V5M6 11l6-6 6 6" />`,
+          run: () => void openEntry(hl, coin, true, p, oneClick),
+        },
+        {
+          label: `${pre}${tx('tradeUi.limitSellAtPrice', { price: f.tradePrice(p) })}${extra}${oneClick ? ' · One-Click' : ''}`,
+          icon: html`<path d="M12 5v14M6 13l6 6 6-6" />`,
+          run: () => void openEntry(hl, coin, false, p, oneClick),
+        },
+      );
+      if (deskMode === 'scale') {
+        const edge = (k: 'low' | 'high') => () => {
+          scale[k] = p;
+          if (scale.low !== null && scale.high !== null && scale.low > scale.high) [scale.low, scale.high] = [scale.high, scale.low];
+          render();
+          toast(
+            'Scale',
+            tx('tradeUi.scaleEdge', {
+              edge: k === 'low' ? tx('tradeUi.scaleLow').trim() : tx('tradeUi.scaleHigh').trim(),
+              price: f.tradePrice(p),
+            }),
+          );
+        };
+        items.push(
+          { label: tx('tradeUi.lowEdge', { price: f.tradePrice(p) }), icon: html`<path d="M4 17h16M4 12h10" />`, run: edge('low') },
+          { label: tx('tradeUi.highEdge', { price: f.tradePrice(p) }), icon: html`<path d="M4 7h16M4 12h10" />`, run: edge('high') },
+        );
+      }
+      // Sans position : le prix visé peut remplir le ticket (stop, objectif) avant l'entrée.
+      if (!s.position) {
+        const fill = (k: 'sl' | 'tp', what: string) => () => {
+          ticket[k] = p;
+          ticket.tpsl = true;
+          ticket.reduce = false;
+          render();
+          toast(tx('tradeUi.ticket'), tx('tradeUi.whatAtPrice', { what, price: f.tradePrice(p) }));
+        };
+        items.push(
+          {
+            label: tx('tradeUi.ticketStopLossAt', { price: f.tradePrice(p) }),
+            icon: html`<path d="M4 7h16M4 12h10M4 17h6" />`,
+            run: fill('sl', tx('tradeUi.stopLoss')),
+          },
+          {
+            label: tx('tradeUi.ticketTakeProfitAt', { price: f.tradePrice(p) }),
+            icon: html`<path d="M4 7h16M4 12h10M4 17h6" />`,
+            run: fill('tp', tx('tradeUi.takeProfit')),
+          },
+        );
+      }
+    }
+    // Take profit et stop loss pour chaque compte qui a une position, pas seulement celui de l'onglet choisi.
+    const none = () => {};
+    for (const a of [hl, ...accounts.filter(x => x !== hl)]) {
+      const pos = a.state.position;
+      if (!pos || !a.state.address) continue;
+      const pre = prefix(a);
+      const long = pos.size > 0;
+      if (!a.state.trading) {
+        items.push({
+          label: `${pre}${tx('tradeUi.takeProfitStopLoss')}`,
+          icon: html`<path d="M5 12l5 5L20 7" />`,
+          disabled: true,
+          run: none,
+        });
+        continue;
+      }
+      // TP / SL contrôlés sur le mark price, qui les déclenche chez Hyperliquid (23/11/2026) ; le milieu en repli.
+      const mid = a.triggerPrice();
+      if (!mid) {
+        items.push({
+          label: `${pre}${tx('tradeUi.takeProfitHyperliquidPrice')}`,
+          icon: html`<path d="M5 12l5 5L20 7" />`,
+          disabled: true,
+          run: none,
+        });
+        continue;
+      }
+      const tpOk = !checkTrigger(long, 'tp', p, mid);
+      const split = a.tpSplit();
+      const TP_ICON = html`<path d="M5 12l5 5L20 7" />`;
+      if (!tpOk)
+        items.push({
+          label: `${pre}${long ? tx('tradeUi.tpRightClickAboveLong', { price: f.tradePrice(mid) }) : tx('tradeUi.tpRightClickBelowShort', { price: f.tradePrice(mid) })}`,
+          icon: TP_ICON,
+          disabled: true,
+          run: none,
+        });
+      else {
+        items.push(
+          split.fullSize > 0
+            ? {
+                label: `${pre}${split.partialSize > 0 ? tx('tradeUi.limitTpForThe', { price: f.tradePrice(p) }) : tx('tradeUi.fullLimitTpAt', { price: f.tradePrice(p) })}${split.full ? ` ${tx('tradeUi.movesTheCurrentOne')}` : ''}`,
+                icon: TP_ICON,
+                run: () => void protect(a, coin, 'tp', p),
+              }
+            : { label: `${pre}${tx('tradeUi.fullTpPartialTps')}`, icon: TP_ICON, disabled: true, run: none },
+        );
+        const k = 10 ** a.szDecimals;
+        const room = Math.floor((Math.abs(pos.size) - split.partialSize) * k + 1e-6) / k;
+        if (room > 0)
+          for (const share of [0.25, 0.33, 0.5])
+            items.push({
+              label: `${pre}${tx('tradeUi.partialTpPctAt', { pct: String(Math.round(share * 100)), price: f.tradePrice(p) })}`,
+              icon: TP_ICON,
+              run: () => void partialTp(a, coin, p, share),
+            });
+      }
+      if (!checkTrigger(long, 'sl', p, mid))
+        items.push({
+          label: `${pre}${tx('tradeUi.stopLossAtPrice', { price: f.tradePrice(p) })}`,
+          icon: html`<path d="M6 6l12 12M18 6L6 18" />`,
+          danger: true,
+          run: () => void protect(a, coin, 'sl', p),
+        });
+    }
+    return items;
+  }
+
+  let externalFreeze = false;
+  let targetGen = 0;
+
+  function applyTargetCoin(coin: string): void {
+    for (const hl of accounts) void hl.setCoin(coin);
+    // Ticket : repasse en USDC (une quantité saisie en unités de l'ancien actif n'a plus de sens), prix vidés.
+    if (ticket.unit !== 'usdc') ticket.unit = 'usdc';
+    ticket.qty = null;
+    ticket.limitPx = ticket.tp = ticket.sl = null;
+    ticket.reduce = false;
+    scale.low = scale.high = null;
+    saveTicket();
+  }
+
+  function syncTradingTarget(coinChanged: boolean): void {
+    if (externalFreeze) return;
+    const nextCoin = activeTradingCoin() ?? '';
+    if (!coinChanged && accounts.every(a => a.coin === nextCoin)) {
+      render();
+      return;
+    }
+    const gen = ++targetGen;
+    confirmBox.cancelOpen();
+    if (!gate.busy && accounts.every(a => a.idle)) {
+      applyTargetCoin(nextCoin);
+      render();
+      return;
+    }
+    void gate.drain(accounts).then(() => {
+      if (gen !== targetGen || externalFreeze) return;
+      applyTargetCoin(activeTradingCoin() ?? '');
+      gate.resume(accounts);
+      render();
+    });
+  }
+
+  onActiveTradeChart(({ coinChanged }) => syncTradingTarget(coinChanged));
+
   // TWAP actifs (MAJ-0021) : relus toutes les 20 s pour chaque compte suivi, onglet visible ; un échec est retenté au tour suivant.
   window.setInterval(() => {
     if (document.hidden) return;
@@ -1401,162 +1638,10 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
   render();
 
   return {
-    /** Entrées du menu du clic droit au prix visé, pour le compte de l'onglet choisi. */
-    menu(price: number, line?: TradeLine | null): TradeMenuItem[] {
-      // Actif affiché à l'ouverture du menu : chaque entrée le porte jusqu'à l'envoi (revérifié à chaque étape).
-      const coin = hlTradingCoin();
-      if (!coin) return [];
-      if (gate.frozen)
-        return [
-          {
-            label: tx('tradeUi.assetSwitchInProgress2'),
-            icon: html`<path d="M12 8v4M12 16h.01" />`,
-            disabled: true,
-            run: () => {},
-          },
-        ];
-      // Clic droit sur la ligne d'un ordre : l'annuler, pour le compte qui le porte (pas forcément l'onglet choisi).
-      const hit = line ? lineOrder(line) : null;
-      const cancel: TradeMenuItem[] =
-        hit && hit.hl.state.trading
-          ? [
-              {
-                label: `${prefix(hit.hl)}${tx('tradeUi.cancelLabelAtPrice', { label: hit.o.label, price: f.price(hit.o.price) })}`,
-                icon: html`<path d="M6 6l12 12M18 6L6 18" />`,
-                danger: true,
-                run: () => void cancelOrder(hit.hl, line?.coin ?? coin, hit.o),
-              },
-            ]
-          : [];
-      const hl = cur();
-      const s = hl.state;
-      const p = roundStep(price);
-      const items: TradeMenuItem[] = [...cancel];
-      if (s.trading) {
-        const pre = prefix(hl);
-        const extra = tpOf() || slOf() ? ` ${tx('tradeUi.ticketTpSl')}` : '';
-        items.push(
-          {
-            label: `${pre}${tx('tradeUi.limitBuyAtPrice', { price: f.price(p) })}${extra}${oneClick ? ' · One-Click' : ''}`,
-            icon: html`<path d="M12 19V5M6 11l6-6 6 6" />`,
-            run: () => void openEntry(hl, coin, true, p, oneClick),
-          },
-          {
-            label: `${pre}${tx('tradeUi.limitSellAtPrice', { price: f.price(p) })}${extra}${oneClick ? ' · One-Click' : ''}`,
-            icon: html`<path d="M12 5v14M6 13l6 6 6-6" />`,
-            run: () => void openEntry(hl, coin, false, p, oneClick),
-          },
-        );
-        if (deskMode === 'scale') {
-          const edge = (k: 'low' | 'high') => () => {
-            scale[k] = p;
-            if (scale.low !== null && scale.high !== null && scale.low > scale.high) [scale.low, scale.high] = [scale.high, scale.low];
-            render();
-            toast(
-              'Scale',
-              tx('tradeUi.scaleEdge', {
-                edge: k === 'low' ? tx('tradeUi.scaleLow').trim() : tx('tradeUi.scaleHigh').trim(),
-                price: f.price(p),
-              }),
-            );
-          };
-          items.push(
-            { label: tx('tradeUi.lowEdge', { price: f.price(p) }), icon: html`<path d="M4 17h16M4 12h10" />`, run: edge('low') },
-            { label: tx('tradeUi.highEdge', { price: f.price(p) }), icon: html`<path d="M4 7h16M4 12h10" />`, run: edge('high') },
-          );
-        }
-        // Sans position : le prix visé peut remplir le ticket (stop, objectif) avant l'entrée.
-        if (!s.position) {
-          const fill = (k: 'sl' | 'tp', what: string) => () => {
-            ticket[k] = p;
-            ticket.tpsl = true;
-            ticket.reduce = false;
-            render();
-            toast(tx('tradeUi.ticket'), tx('tradeUi.whatAtPrice', { what, price: f.price(p) }));
-          };
-          items.push(
-            {
-              label: tx('tradeUi.ticketStopLossAt', { price: f.price(p) }),
-              icon: html`<path d="M4 7h16M4 12h10M4 17h6" />`,
-              run: fill('sl', tx('tradeUi.stopLoss')),
-            },
-            {
-              label: tx('tradeUi.ticketTakeProfitAt', { price: f.price(p) }),
-              icon: html`<path d="M4 7h16M4 12h10M4 17h6" />`,
-              run: fill('tp', tx('tradeUi.takeProfit')),
-            },
-          );
-        }
-      }
-      // Take profit et stop loss pour chaque compte qui a une position, pas seulement celui de l'onglet choisi.
-      const none = () => {};
-      for (const a of [hl, ...accounts.filter(x => x !== hl)]) {
-        const pos = a.state.position;
-        if (!pos || !a.state.address) continue;
-        const pre = prefix(a);
-        const long = pos.size > 0;
-        if (!a.state.trading) {
-          items.push({
-            label: `${pre}${tx('tradeUi.takeProfitStopLoss')}`,
-            icon: html`<path d="M5 12l5 5L20 7" />`,
-            disabled: true,
-            run: none,
-          });
-          continue;
-        }
-        // TP / SL contrôlés sur le mark price, qui les déclenche chez Hyperliquid (23/11/2026) ; le milieu en repli.
-        const mid = a.triggerPrice();
-        if (!mid) {
-          items.push({
-            label: `${pre}${tx('tradeUi.takeProfitHyperliquidPrice')}`,
-            icon: html`<path d="M5 12l5 5L20 7" />`,
-            disabled: true,
-            run: none,
-          });
-          continue;
-        }
-        const tpOk = !checkTrigger(long, 'tp', p, mid);
-        const split = a.tpSplit();
-        const TP_ICON = html`<path d="M5 12l5 5L20 7" />`;
-        if (!tpOk)
-          items.push({
-            label: `${pre}${long ? tx('tradeUi.tpRightClickAboveLong', { price: f.price(mid) }) : tx('tradeUi.tpRightClickBelowShort', { price: f.price(mid) })}`,
-            icon: TP_ICON,
-            disabled: true,
-            run: none,
-          });
-        else {
-          items.push(
-            split.fullSize > 0
-              ? {
-                  label: `${pre}${split.partialSize > 0 ? tx('tradeUi.limitTpForThe', { price: f.price(p) }) : tx('tradeUi.fullLimitTpAt', { price: f.price(p) })}${split.full ? ` ${tx('tradeUi.movesTheCurrentOne')}` : ''}`,
-                  icon: TP_ICON,
-                  run: () => void protect(a, coin, 'tp', p),
-                }
-              : { label: `${pre}${tx('tradeUi.fullTpPartialTps')}`, icon: TP_ICON, disabled: true, run: none },
-          );
-          const k = 10 ** a.szDecimals;
-          const room = Math.floor((Math.abs(pos.size) - split.partialSize) * k + 1e-6) / k;
-          if (room > 0)
-            for (const share of [0.25, 0.33, 0.5])
-              items.push({
-                label: `${pre}${tx('tradeUi.partialTpPctAt', { pct: String(Math.round(share * 100)), price: f.price(p) })}`,
-                icon: TP_ICON,
-                run: () => void partialTp(a, coin, p, share),
-              });
-        }
-        if (!checkTrigger(long, 'sl', p, mid))
-          items.push({
-            label: `${pre}${tx('tradeUi.stopLossAtPrice', { price: f.price(p) })}`,
-            icon: html`<path d="M6 6l12 12M18 6L6 18" />`,
-            danger: true,
-            run: () => void protect(a, coin, 'sl', p),
-          });
-      }
-      return items;
-    },
+    menu: buildMenu,
 
     freeze() {
+      externalFreeze = true;
       gate.frozen = true;
       confirmBox.cancelOpen();
       render();
@@ -1565,19 +1650,15 @@ export function setupTrading(chart: ChartView, toast: (title: string, body: stri
     drain: () => gate.drain(accounts),
 
     switched() {
-      const coin = hlTradingCoin() ?? '';
-      for (const hl of accounts) void hl.setCoin(coin);
-      // Ticket : repasse en USDC (une quantité saisie en unités de l'ancien actif n'a plus de sens), prix vidés.
-      if (ticket.unit !== 'usdc') ticket.unit = 'usdc';
-      ticket.qty = null;
-      ticket.limitPx = ticket.tp = ticket.sl = null;
-      ticket.reduce = false;
-      saveTicket();
+      externalFreeze = false;
+      targetGen++;
+      applyTargetCoin(activeTradingCoin() ?? '');
       gate.resume(accounts);
       render();
     },
 
     resume() {
+      externalFreeze = false;
       gate.resume(accounts);
       render();
     },

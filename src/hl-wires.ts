@@ -1,5 +1,5 @@
 import { formatPrice, formatSize } from '@nktkas/hyperliquid/utils';
-import type { AssetBase, HlOrder, HlPosition, HlState } from './hl-types';
+import type { AssetBase, HlOrder, HlState } from './hl-types';
 import { t } from './i18n';
 
 /**
@@ -239,16 +239,5 @@ export function triggerRef(s: Pick<HlState, 'mark' | 'mid'>): number | null {
   return s.mark ?? s.mid;
 }
 
-/**
- * Résultat d'un take profit ou d'un stop loss exécuté au prix `at`, hors frais : (prix − entrée) × taille signée,
- * sur la part qu'il ferme (toute la position pour un TP / SL de position). null pour un autre ordre.
- */
-export function exitPnl(
-  position: Pick<HlPosition, 'size' | 'entry'> | null,
-  order: Pick<HlOrder, 'kind' | 'position' | 'size'>,
-  at: number,
-): number | null {
-  if (!position || (order.kind !== 'tp' && order.kind !== 'sl')) return null;
-  const size = order.position ? Math.abs(position.size) : Math.min(order.size, Math.abs(position.size));
-  return (at - position.entry) * Math.sign(position.size) * size;
-}
+// Sorti dans hl-pnl.ts (sans dépendance, chargé au démarrage par trade-switch.ts : audit H-05 du 06/12/2026).
+export { exitPnl } from './hl-pnl';

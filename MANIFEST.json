@@ -1,6 +1,8 @@
 {
-  "genereLe": "2026-12-02T19:55:30.249Z",
-  "commitSource": "83f759b9a00b31863a189b04a3f28609f68b586a",
+  "genereLe": "2026-12-07T09:44:30.378Z",
+  "commitSource": "62ec92f9e029eba897707561d2e715d7f9622067",
+  "commitExport": "da90257365bdab40011a00866f29ce47d0507756",
+  "noteCommit": "commitSource est le commit de référence (--commit) : les sources publiées y sont identiques à celles de commitExport, le commit depuis lequel l’export a été lancé.",
   "note": "Chaque fichier est la copie du commit commitSource (modifieDepuisCommit = false), sauf avertissement ci-dessus.",
   "fichiers": [
     {
@@ -8,7 +10,7 @@
       "source": "app/src/hyperliquid.ts",
       "nature": "copie conforme",
       "role": "Compte Hyperliquid : connexion MetaMask, agent de trading, signatures, ordres",
-      "sha256": "5b2bbc2eb4e8cd9716a185d1e3e2b74922fa0722c9c9987f8158ff8f44f986d1",
+      "sha256": "d4685087291b15df8156fe05c7ef25c6ab3a3b4bf03646e293c6376c92e5e997",
       "modifieDepuisCommit": false
     },
     {
@@ -16,7 +18,7 @@
       "source": "app/src/hl-metamask.ts",
       "nature": "copie conforme",
       "role": "Dialogue avec MetaMask : signataire de l’autorisation de l’agent, comptes connectés",
-      "sha256": "e66767233bcedb868a2969c6d5da4aaf2cec505c91b1376aa84decaeb2f7fc71",
+      "sha256": "5466a277dc02a5428bac820c1768f572e01dfde1d578b83ead69bc7c8d5f8e00",
       "modifieDepuisCommit": false
     },
     {
@@ -32,7 +34,23 @@
       "source": "app/src/hl-wires.ts",
       "nature": "copie conforme",
       "role": "Construction des ordres envoyés (fils d’ordre, arrondis, identifiants clients)",
-      "sha256": "258cbc511f91789068679496fd1dba22e27ce6926263c70d7179fd5ae07a9254",
+      "sha256": "5b4ddf8cf35eea64e359db4a9ba00c62c54d0f187b42e4c79a9b8cdf66f577e3",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/hl-pnl.ts",
+      "source": "app/src/hl-pnl.ts",
+      "nature": "copie conforme",
+      "role": "Résultat d’un take profit ou d’un stop loss exécuté (fonction pure, réexportée par hl-wires.ts)",
+      "sha256": "690c839f5300078a1633b2df0be843b3bbe11368773b2dedc866a36fa2a97c15",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/wallet-provider.ts",
+      "source": "app/src/wallet-provider.ts",
+      "nature": "copie conforme",
+      "role": "Détection du portefeuille (EIP-6963, repli window.ethereum) et lien MetaMask Mobile, réexportés par hl-metamask.ts",
+      "sha256": "e1b78d0743e08578a8248acbfa0fe90d1e1314c4a8edf3fdf79ceadd70c74dae",
       "modifieDepuisCommit": false
     },
     {
@@ -96,7 +114,7 @@
       "source": "app/src/metamask-help.ts",
       "nature": "copie conforme",
       "role": "Bouton « Connecter MetaMask », texte d’aide et avertissement de risque",
-      "sha256": "1cd93c7c274cf4139c4852e3a3206da6fada8de140f47168e946ee9367b0395b",
+      "sha256": "5a88ba077f2c5b6597ae641536bd0751c8acce53e51d23ec15db989bc1a391e7",
       "modifieDepuisCommit": false
     },
     {
@@ -104,7 +122,7 @@
       "source": "app/src/storage-keys.ts",
       "nature": "copie conforme",
       "role": "Clés du stockage local",
-      "sha256": "e9f892359e4f823f6a638fc42c0e6d8a577a4d162f83641d5179476c1b182028",
+      "sha256": "971da106dc8d20aca04125e01fcb1e3b8b8aa8644c7dab6a5c96489e2f86a861",
       "modifieDepuisCommit": false
     },
     {
@@ -120,7 +138,15 @@
       "source": "app/src/format.ts",
       "nature": "copie conforme",
       "role": "Dépendance de hyperliquid.ts (formatage des montants et adresses)",
-      "sha256": "559277fa2ee5311ec2d69bdeb6aa021c526e3588ec04112d91994b227b7e4300",
+      "sha256": "63b52021db38dba8be74bc1383a5aa14e24d6b67390af8155158fd57f89fafd3",
+      "modifieDepuisCommit": false
+    },
+    {
+      "fichier": "src/active-trade-chart.ts",
+      "source": "app/src/active-trade-chart.ts",
+      "nature": "copie conforme",
+      "role": "Actif de trading du graphique actif (principal ou secondaire), lu par hyperliquid.ts et format.ts",
+      "sha256": "7403d0638669949a13e8c95edf3e2e7ec6c20cfb7e2d3c1b3956580bd6fd105c",
       "modifieDepuisCommit": false
     },
     {
@@ -144,7 +170,7 @@
       "source": "app/src/i18n/index.ts",
       "nature": "copie conforme",
       "role": "Internationalisation (t, intlLocale)",
-      "sha256": "2b6de46936a18565cb8d9e93d144ad30ff480231ef3c8a42160eec2be38b90c2",
+      "sha256": "020bf8f1a5d6a0ef13cc9746926f856ffafab65d0a471ad170bb35c16521cde7",
       "modifieDepuisCommit": false
     },
     {
@@ -152,7 +178,7 @@
       "source": "app/src/i18n/en.ts",
       "nature": "copie conforme",
       "role": "Traductions anglaises",
-      "sha256": "570b8f406bea41f0a1c4aafa8e6a50a3f389a6a51ae7f7735ceb764ca5c19c94",
+      "sha256": "d0fb7b67b214f0531e7eb1c5a89a379b676be559e3d9c09409b8ca1f5dce086b",
       "modifieDepuisCommit": false
     },
     {
@@ -160,7 +186,7 @@
       "source": "app/src/i18n/fr.ts",
       "nature": "copie conforme",
       "role": "Traductions françaises",
-      "sha256": "ba5cc7fef49f433a02f11cbfdfe5658230b41598450ac03869adaa74d5e910a5",
+      "sha256": "4b0b34e02110197ea9d7945e9be77e8e1b22fe5f7cfcec8348e4ad83cadf33f2",
       "modifieDepuisCommit": false
     },
     {
@@ -168,7 +194,7 @@
       "source": "app/src/trade-calc.ts",
       "nature": "copie conforme",
       "role": "Calculs du ticket et texte des confirmations d’ordres (actif, sens, taille, prix, avertissements)",
-      "sha256": "38125e715a7741ca27b98b25dc0eb2b9df53055e9569d3c67460c511a1d4697b",
+      "sha256": "f32358aa07caa86417c733aef7cf5a2c4b75d58a30d398d17a004868123fd5ce",
       "modifieDepuisCommit": false
     },
     {
@@ -192,7 +218,7 @@
       "source": "app/src/trade-switch.ts",
       "nature": "copie conforme",
       "role": "Changement d’actif à chaud : gel du trading, confirmation annulée, lignes des ordres par actif",
-      "sha256": "daf4bd1d04ba2031b938f0e3eab4f3405e0e1c9ed75517a71baf8787eca3647c",
+      "sha256": "1e0c988afe848b4465a90fe1971ea06cf190dd5afa78fce1bba68e5d7fed4306",
       "modifieDepuisCommit": false
     },
     {
@@ -304,7 +330,7 @@
       "source": "app/src/trade-ui.ts",
       "nature": "copie conforme",
       "role": "Interface de trading : boutons qui déclenchent connexion, signatures, révocation (lecture seule, non compilé)",
-      "sha256": "065ff7eb307e6acf103ae70b8851839536c3098500febdbde3eb0d02b293f8a5",
+      "sha256": "a4f0794d78b5029cffe302da4c31869a0b32591378b08cb4cc9085eed3224226",
       "modifieDepuisCommit": false
     },
     {
@@ -328,7 +354,7 @@
       "source": "app/src/ui/dom.ts",
       "nature": "copie conforme",
       "role": "Dépendance de positions-panel.ts (écritures du DOM, par safe-html.ts)",
-      "sha256": "375ae25571e03a1ea446c35f0347765650aa4d830ddb2b2966452ad0fc75bef0",
+      "sha256": "ebdd480c76793e09e8f8acadd23a8db053f5031abfd5c8b31453db3048c3a6a3",
       "modifieDepuisCommit": false
     },
     {
@@ -336,7 +362,7 @@
       "source": "app/src/ui/icons.ts",
       "nature": "copie conforme",
       "role": "Icônes SVG sûres (safe-html) lues par positions-panel.ts",
-      "sha256": "b44197259988741881933469e96b8f139512cd912565f9b092782051ea1edf42",
+      "sha256": "5970126e8dfb381a8618d8f7152e341d368029e7b91956ba3f15f14b007755b4",
       "modifieDepuisCommit": false
     },
     {
@@ -360,7 +386,7 @@
       "source": "app/src/asset.ts",
       "nature": "SUBSTITUT",
       "role": "Actif affiché (BTC) — remplace un module sans lien avec le portefeuille",
-      "sha256": "d3a834c481abdb557bc85190d912ff6c7a4bb5d9c6892b8270da1ca5cc6c8311"
+      "sha256": "2b9446102c6d81162a03c5921c3ea79261ff5a8301962a8b18bcdc3120abc758"
     },
     {
       "fichier": "src/wallet.test.ts",

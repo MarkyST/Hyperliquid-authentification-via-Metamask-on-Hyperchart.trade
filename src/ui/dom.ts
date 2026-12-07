@@ -81,6 +81,8 @@ export function pageElements() {
     keepTool: $<HTMLButtonElement>('#keep-tool'),
     favToggle: $<HTMLButtonElement>('#fav-toggle'),
     favTools: $('#fav-tools'),
+    toolsFold: $<HTMLButtonElement>('#tools-fold'),
+    toolsGrip: $<HTMLButtonElement>('#tools-grip'),
     objectsBtn: $<HTMLButtonElement>('#objects'),
     objectsPanel: $('#objects-panel'),
     toasts: $('#toasts'),
